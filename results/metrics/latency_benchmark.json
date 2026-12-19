@@ -1,0 +1,54 @@
+{
+  "mvp_100_cpu": {
+    "n_gallery": 100,
+    "top_k": 20,
+    "stage1_faiss": {
+      "p50_ms": 0.05,
+      "p95_ms": 0.064,
+      "p99_ms": 0.344,
+      "mean_ms": 0.059
+    },
+    "stage2_gated_rerank_cpu": {
+      "p50_ms": 47.978,
+      "p95_ms": 75.927,
+      "p99_ms": 99.698,
+      "mean_ms": 52.039
+    },
+    "total_cpu": {
+      "p50_ms": 48.02,
+      "p95_ms": 75.981,
+      "p99_ms": 99.76,
+      "mean_ms": 52.097
+    }
+  },
+  "full_10k_cpu_fp32": {
+    "n_gallery": 10000,
+    "top_k": 50,
+    "stage1_faiss": {
+      "p50_ms": 0.375,
+      "p95_ms": 0.77,
+      "p99_ms": 1.384,
+      "mean_ms": 0.428
+    },
+    "stage2_gated_rerank_cpu": {
+      "p50_ms": 51.642,
+      "p95_ms": 83.801,
+      "p99_ms": 103.493,
+      "mean_ms": 54.962
+    },
+    "total_cpu": {
+      "p50_ms": 52.006,
+      "p95_ms": 84.205,
+      "p99_ms": 103.874,
+      "mean_ms": 55.39
+    }
+  },
+  "full_10k_gpu_fp16": {
+    "n_gallery": 10000,
+    "top_k": 50,
+    "p50_ms": 2.316,
+    "p95_ms": 2.355,
+    "p99_ms": 2.361,
+    "mean_ms": 1.935
+  }
+}

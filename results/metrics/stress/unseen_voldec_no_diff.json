@@ -1,0 +1,187 @@
+{
+  "overall": {
+    "n": 376,
+    "R@1": 80.85,
+    "R@5": 99.73,
+    "mAP": 89.56,
+    "Cluster@1": 98.94,
+    "Cluster@5": 100.0,
+    "TSR": 18.09,
+    "CFPR": 1.06,
+    "TwinOnly_R@1": 81.38,
+    "avg_margin12": 0.1876
+  },
+  "easy": {
+    "n": 0
+  },
+  "volume": {
+    "n": 207,
+    "R@1": 75.85,
+    "R@5": 99.52,
+    "mAP": 87.03,
+    "Cluster@1": 99.03,
+    "Cluster@5": 100.0,
+    "TSR": 23.19,
+    "CFPR": 0.97,
+    "TwinOnly_R@1": 75.85,
+    "avg_margin12": 0.1705
+  },
+  "flavor": {
+    "n": 169,
+    "R@1": 86.98,
+    "R@5": 100.0,
+    "mAP": 92.67,
+    "Cluster@1": 98.82,
+    "Cluster@5": 100.0,
+    "TSR": 11.83,
+    "CFPR": 1.18,
+    "TwinOnly_R@1": 88.17,
+    "avg_margin12": 0.2087
+  },
+  "volume_type_ar": {
+    "n": 207,
+    "R@1": 75.85,
+    "R@5": 99.52,
+    "mAP": 87.03,
+    "Cluster@1": 99.03,
+    "Cluster@5": 100.0,
+    "TSR": 23.19,
+    "CFPR": 0.97,
+    "TwinOnly_R@1": 75.85,
+    "avg_margin12": 0.1705
+  },
+  "volume_type_microtext": {
+    "n": 0
+  },
+  "meta": {
+    "args": {
+      "root": "/datadrive/haoyu/VolDec",
+      "run_name": "unseen_voldec_no_diff",
+      "mode": "voldec",
+      "backbone": "/datadrive/haoyu/VolDec/models/Cat2Real-DINOv3-384",
+      "device": "cuda:1",
+      "real_per_sku": 1,
+      "diff_dir": null,
+      "diff_max_per_sku": 6,
+      "unseen_split": true,
+      "epochs": 10,
+      "batches_per_epoch": 35,
+      "unfreeze_last_n": 2,
+      "seed": 42,
+      "deadline_epoch": 1797734643.0
+    },
+    "sec": 220.7,
+    "vol_only": {
+      "overall": {
+        "n": 376,
+        "R@1": 58.24,
+        "R@5": 97.61,
+        "mAP": 75.66,
+        "Cluster@1": 92.82,
+        "Cluster@5": 99.73,
+        "TSR": 34.57,
+        "CFPR": 7.18,
+        "TwinOnly_R@1": 63.3,
+        "avg_margin12": 0.085
+      },
+      "easy": {
+        "n": 0
+      },
+      "volume": {
+        "n": 207,
+        "R@1": 61.84,
+        "R@5": 99.03,
+        "mAP": 78.29,
+        "Cluster@1": 96.62,
+        "Cluster@5": 99.52,
+        "TSR": 34.78,
+        "CFPR": 3.38,
+        "TwinOnly_R@1": 64.25,
+        "avg_margin12": 0.0792
+      },
+      "flavor": {
+        "n": 169,
+        "R@1": 53.85,
+        "R@5": 95.86,
+        "mAP": 72.44,
+        "Cluster@1": 88.17,
+        "Cluster@5": 100.0,
+        "TSR": 34.32,
+        "CFPR": 11.83,
+        "TwinOnly_R@1": 62.13,
+        "avg_margin12": 0.0921
+      },
+      "volume_type_ar": {
+        "n": 207,
+        "R@1": 61.84,
+        "R@5": 99.03,
+        "mAP": 78.29,
+        "Cluster@1": 96.62,
+        "Cluster@5": 99.52,
+        "TSR": 34.78,
+        "CFPR": 3.38,
+        "TwinOnly_R@1": 64.25,
+        "avg_margin12": 0.0792
+      },
+      "volume_type_microtext": {
+        "n": 0
+      }
+    },
+    "detail_only": {
+      "overall": {
+        "n": 376,
+        "R@1": 80.05,
+        "R@5": 99.47,
+        "mAP": 88.97,
+        "Cluster@1": 99.73,
+        "Cluster@5": 100.0,
+        "TSR": 19.68,
+        "CFPR": 0.27,
+        "TwinOnly_R@1": 80.05,
+        "avg_margin12": 0.0826
+      },
+      "easy": {
+        "n": 0
+      },
+      "volume": {
+        "n": 207,
+        "R@1": 74.88,
+        "R@5": 99.03,
+        "mAP": 86.3,
+        "Cluster@1": 99.52,
+        "Cluster@5": 100.0,
+        "TSR": 24.64,
+        "CFPR": 0.48,
+        "TwinOnly_R@1": 74.88,
+        "avg_margin12": 0.0824
+      },
+      "flavor": {
+        "n": 169,
+        "R@1": 86.39,
+        "R@5": 100.0,
+        "mAP": 92.25,
+        "Cluster@1": 100.0,
+        "Cluster@5": 100.0,
+        "TSR": 13.61,
+        "CFPR": 0.0,
+        "TwinOnly_R@1": 86.39,
+        "avg_margin12": 0.0828
+      },
+      "volume_type_ar": {
+        "n": 207,
+        "R@1": 74.88,
+        "R@5": 99.03,
+        "mAP": 86.3,
+        "Cluster@1": 99.52,
+        "Cluster@5": 100.0,
+        "TSR": 24.64,
+        "CFPR": 0.48,
+        "TwinOnly_R@1": 74.88,
+        "avg_margin12": 0.0824
+      },
+      "volume_type_microtext": {
+        "n": 0
+      }
+    }
+  }
+}

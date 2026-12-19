@@ -1,0 +1,108 @@
+{
+  "n_volume_crops": 444,
+  "ocr_engine": "RapidOCR (PP-OCRv4 ONNX)",
+  "any_text_rate_pct": 94.59,
+  "true_spec_hit_rate_pct": 31.53,
+  "unique_correct_spec_pct": 31.31,
+  "wrong_unique_spec_pct": 0.0,
+  "ambiguous_or_missing_pct": 68.69,
+  "type_ar_true_spec_hit_pct": 36.46,
+  "type_ar_unique_correct_pct": 36.2,
+  "type_microtext_true_spec_hit_pct": 0.0,
+  "type_microtext_unique_correct_pct": 0.0,
+  "ocr_latency_p50_ms": 288.34,
+  "ocr_latency_p95_ms": 430.0,
+  "ocr_latency_p99_ms": 536.88,
+  "ocr_latency_mean_ms": 302.56,
+  "sample_failures": [
+    {
+      "sku_id": "1132047",
+      "cluster_id": "VC-01149",
+      "routing_type": "type_ar",
+      "true_spec": "135",
+      "hit_true": false,
+      "matched_sibs": [],
+      "unique_correct": false,
+      "wrong_unique": false,
+      "ocr_text": "Dantiliners"
+    },
+    {
+      "sku_id": "1132047",
+      "cluster_id": "VC-01149",
+      "routing_type": "type_ar",
+      "true_spec": "135",
+      "hit_true": false,
+      "matched_sibs": [],
+      "unique_correct": false,
+      "wrong_unique": false,
+      "ocr_text": "50 pantilin"
+    },
+    {
+      "sku_id": "1132047",
+      "cluster_id": "VC-01149",
+      "routing_type": "type_ar",
+      "true_spec": "135",
+      "hit_true": false,
+      "matched_sibs": [],
+      "unique_correct": false,
+      "wrong_unique": false,
+      "ocr_text": "pantiliners"
+    },
+    {
+      "sku_id": "1131758",
+      "cluster_id": "VC-01149",
+      "routing_type": "type_ar",
+      "true_spec": "106",
+      "hit_true": false,
+      "matched_sibs": [],
+      "unique_correct": false,
+      "wrong_unique": false,
+      "ocr_text": "ISHealth Campare to Carefres Origlrud Leng pantiliners unscented ong"
+    },
+    {
+      "sku_id": "1131758",
+      "cluster_id": "VC-01149",
+      "routing_type": "type_ar",
+      "true_spec": "106",
+      "hit_true": false,
+      "matched_sibs": [],
+      "unique_correct": false,
+      "wrong_unique": false,
+      "ocr_text": "pantiliners"
+    },
+    {
+      "sku_id": "1131758",
+      "cluster_id": "VC-01149",
+      "routing_type": "type_ar",
+      "true_spec": "106",
+      "hit_true": false,
+      "matched_sibs": [],
+      "unique_correct": false,
+      "wrong_unique": false,
+      "ocr_text": "pantiliners 10"
+    },
+    {
+      "sku_id": "4383878",
+      "cluster_id": "VC-01149",
+      "routing_type": "type_ar",
+      "true_spec": "80",
+      "hit_true": false,
+      "matched_sibs": [],
+      "unique_correct": false,
+      "wrong_unique": false,
+      "ocr_text": "pantiliners 08"
+    },
+    {
+      "sku_id": "4383878",
+      "cluster_id": "VC-01149",
+      "routing_type": "type_ar",
+      "true_spec": "80",
+      "hit_true": false,
+      "matched_sibs": [],
+      "unique_correct": false,
+      "wrong_unique": false,
+      "ocr_text": "pantiliners B0"
+    }
+  ],
+  "estimated_cascade_volume_r1_pct": 83.75
+}

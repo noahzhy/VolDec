@@ -1,0 +1,162 @@
+"""Image transforms preserving aspect ratio (Letterbox) vs anisotropic Resize,
+plus geometry metadata and blur sharpness estimation for gated reranking.
+"""
+
+import cv2
+import numpy as np
+from PIL import Image, ImageOps
+import torch
+from torchvision import transforms
+
+IMAGENET_MEAN = (0.485, 0.456, 0.406)
+IMAGENET_STD = (0.229, 0.224, 0.225)
+
+
+def extract_foreground_bbox(img: Image.Image, white_thresh: int = 242):
+    """Estimate tight foreground bbox on white/near-white catalog images.
+    Returns (x0, y0, x1, y1) in pixel coordinates, or full image if unclear.
+    """
+    arr = np.asarray(img.convert("RGB"))
+    h, w, _ = arr.shape
+    # Check border median color; if bright/white use color distance to white
+    border = np.concatenate(
+        [arr[0, :, :], arr[-1, :, :], arr[:, 0, :], arr[:, -1, :]], axis=0
+    )
+    bg_med = np.median(border, axis=0)
+    if np.mean(bg_med) > 220:
+        dist = np.linalg.norm(arr.astype(np.float32) - bg_med[None, None, :], axis=2)
+        mask = dist > 18.0
+    else:
+        return 0, 0, w, h
+    ys, xs = np.where(mask)
+    if len(xs) < 0.01 * h * w:
+        return 0, 0, w, h
+    x0, x1 = int(xs.min()), int(xs.max()) + 1
+    y0, y1 = int(ys.min()), int(ys.max()) + 1
+    # Small safety margin
+    pad = max(2, int(0.01 * max(w, h)))
+    x0 = max(0, x0 - pad)
+    y0 = max(0, y0 - pad)
+    x1 = min(w, x1 + pad)
+    y1 = min(h, y1 + pad)
+    return x0, y0, x1, y1
+
+
+def tight_crop_catalog(img: Image.Image) -> Image.Image:
+    """Tightly crop white border around catalog product so AR reflects physical shape."""
+    x0, y0, x1, y1 = extract_foreground_bbox(img)
+    return img.crop((x0, y0, x1, y1))
+
+
+def letterbox_with_meta(
+    img: Image.Image,
+    size: int = 384,
+    fill=(255, 255, 255),
+    patch_size: int = 16,
+    tight_white: bool = False,
+):
+    """Aspect-ratio-preserving Letterbox pad to (size, size).
+    Returns:
+      padded_img: PIL.Image (size, size)
+      geo_meta: np.float32 [log(W/H), W/(W+H), H/(W+H), area_ratio]
+      patch_mask: np.float32 (grid, grid) where 1 = valid image patch, 0 = pure pad
+    """
+    img = img.convert("RGB")
+    if tight_white:
+        img = tight_crop_catalog(img)
+    w, h = img.size
+    w = max(w, 1)
+    h = max(h, 1)
+    scale = size / float(max(w, h))
+    new_w = max(1, int(round(w * scale)))
+    new_h = max(1, int(round(h * scale)))
+    resized = img.resize((new_w, new_h), Image.BICUBIC)
+    canvas = Image.new("RGB", (size, size), fill)
+    off_x = (size - new_w) // 2
+    off_y = (size - new_h) // 2
+    canvas.paste(resized, (off_x, off_y))
+
+    ar = w / float(h)
+    geo_meta = np.array(
+        [
+            np.clip(np.log(ar), -2.5, 2.5),
+            w / float(w + h),
+            h / float(w + h),
+            (new_w * new_h) / float(size * size),
+        ],
+        dtype=np.float32,
+    )
+
+    grid = size // patch_size
+    pixel_mask = np.zeros((size, size), dtype=np.float32)
+    pixel_mask[off_y : off_y + new_h, off_x : off_x + new_w] = 1.0
+    patch_mask = (
+        pixel_mask.reshape(grid, patch_size, grid, patch_size).mean(axis=(1, 3)) > 0.25
+    ).astype(np.float32)
+    if patch_mask.sum() == 0:
+        patch_mask[:] = 1.0
+    return canvas, geo_meta, patch_mask
+
+
+def compute_sharpness_score(img: Image.Image) -> float:
+    """Estimate normalized sharpness/quality u(q) in [0, 1] using Laplacian variance.
+    Higher = sharper (trust micro-text more); lower = blurry (trust silhouette more).
+    """
+    arr = np.asarray(img.convert("L"))
+    h, w = arr.shape
+    if min(h, w) < 16:
+        return 0.1
+    # Resize longest side to 256 so variance is comparable across resolutions
+    scale = 256.0 / max(h, w)
+    if scale < 1.0:
+        arr = cv2.resize(
+            arr, (max(8, int(w * scale)), max(8, int(h * scale))), interpolation=cv2.INTER_AREA
+        )
+    lap_var = float(cv2.Laplacian(arr, cv2.CV_64F).var())
+    # Smooth sigmoid around log-variance ~ 4.8 (var ~ 120)
+    z = (np.log1p(lap_var) - 4.8) / 1.2
+    return float(1.0 / (1.0 + np.exp(-np.clip(z, -10.0, 10.0))))
+
+
+def make_normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD):
+    return transforms.Compose(
+        [
+            transforms.ToTensor(),
+            transforms.Normalize(mean=mean, std=std),
+        ]
+    )
+
+
+def make_series_train_aug(size: int = 384, mean=IMAGENET_MEAN, std=IMAGENET_STD):
+    """Standard appearance-robust augmentation for z_series (allows crop/color jitter)."""
+    return transforms.Compose(
+        [
+            transforms.RandomResizedCrop(size, scale=(0.75, 1.0), ratio=(0.8, 1.25)),
+            transforms.ColorJitter(brightness=0.25, contrast=0.25, saturation=0.25, hue=0.04),
+            transforms.RandomApply([transforms.GaussianBlur(kernel_size=3, sigma=(0.1, 1.2))], p=0.2),
+            transforms.ToTensor(),
+            transforms.Normalize(mean=mean, std=std),
+        ]
+    )
+
+
+def make_vol_photometric_aug():
+    """Photometric-ONLY augmentation for z_vol and z_detail.
+    STRICTLY preserves physical aspect ratio and silhouette — NO RandomResizedCrop, NO stretch!
+    """
+    return transforms.Compose(
+        [
+            transforms.ColorJitter(brightness=0.22, contrast=0.22, saturation=0.18, hue=0.03),
+            transforms.RandomApply([transforms.GaussianBlur(kernel_size=3, sigma=(0.1, 0.8))], p=0.15),
+        ]
+    )
+
+
+def apply_anisotropic_stretch(img: Image.Image, factor: float) -> Image.Image:
+    """Counterfactual stretch: scale width by (1 + factor) while keeping height constant.
+    factor in {-0.2, -0.1, 0.0, +0.1, +0.2}.
+    """
+    img = img.convert("RGB")
+    w, h = img.size
+    new_w = max(8, int(round(w * (1.0 + factor))))
+    return img.resize((new_w, h), Image.BICUBIC)

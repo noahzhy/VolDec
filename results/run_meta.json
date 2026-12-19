@@ -1,0 +1,13 @@
+{
+  "start_epoch": 1797707943.733408,
+  "start_iso": "2026-12-20T03:19:03.733414",
+  "deadline_epoch": 1797736143.733408,
+  "deadline_iso": "2026-12-20T11:09:03.733408",
+  "soft_stop_epoch": 1797734643.733408,
+  "sku_split": {
+    "easy": 50,
+    "volume_confused": 25,
+    "flavor_confused": 25,
+    "total": 100
+  }
+}
