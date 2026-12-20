@@ -168,7 +168,8 @@ class LatentJEPAPredictor(nn.Module):
         tgt_patches: torch.Tensor,
         bool_masked_pos: torch.Tensor,
         patch_mask: torch.Tensor,
-    ) -> torch.Tensor:
+        return_pred: bool = False,
+    ):
         """Compute latent cosine + SmoothL1 JEPA loss on masked valid positions.
 
         Args:
@@ -176,13 +177,17 @@ class LatentJEPAPredictor(nn.Module):
             tgt_patches: (B, N, D) tokens extracted from unmasked input (stop-grad target)
             bool_masked_pos: (B, N) bool (True = target masked patch)
             patch_mask: (B, G, G) float valid image patches
+            return_pred: if True, returns (loss, pred) where pred is (B, N, pred_dim)
         """
         B, N, _ = ctx_patches.shape
         pos = self.pos_2d.to(ctx_patches.device, dtype=ctx_patches.dtype)
         valid_flat = patch_mask.reshape(B, N) > 0.5
         eval_mask = bool_masked_pos & valid_flat
         if eval_mask.sum() == 0:
-            return ctx_patches.sum() * 0.0
+            zero = ctx_patches.sum() * 0.0
+            if return_pred:
+                return zero, torch.zeros(B, N, self.pred_dim, device=ctx_patches.device, dtype=ctx_patches.dtype)
+            return zero
 
         h_ctx = self.ctx_proj(ctx_patches)
         mask_tok = self.pred_mask_token.to(h_ctx.dtype).expand(B, N, -1)
@@ -196,4 +201,7 @@ class LatentJEPAPredictor(nn.Module):
         t_sel = F.normalize(tgt[eval_mask].float(), dim=-1)
         loss_cos = (1.0 - (p_sel * t_sel).sum(dim=-1)).mean()
         loss_l1 = F.smooth_l1_loss(p_sel, t_sel, beta=0.5)
-        return loss_cos + 0.5 * loss_l1
+        loss = loss_cos + 0.5 * loss_l1
+        if return_pred:
+            return loss, pred
+        return loss

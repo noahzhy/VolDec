@@ -1,0 +1,79 @@
+{
+  "overall": {
+    "n": 8559,
+    "R@1": 72.38,
+    "R@5": 93.52,
+    "mAP": 81.49,
+    "Cluster@1": 83.92,
+    "Cluster@5": 95.28,
+    "TSR": 11.54,
+    "CFPR": 16.08,
+    "TwinOnly_R@1": 72.11,
+    "avg_margin12": 0.0706
+  },
+  "easy": {
+    "n": 3994,
+    "R@1": 82.92,
+    "R@5": 94.14,
+    "mAP": 88.02,
+    "Cluster@1": 82.92,
+    "Cluster@5": 94.14,
+    "TSR": 0.0,
+    "CFPR": 17.08,
+    "TwinOnly_R@1": null,
+    "avg_margin12": 0.1028
+  },
+  "volume": {
+    "n": 2284,
+    "R@1": 61.56,
+    "R@5": 96.1,
+    "mAP": 76.14,
+    "Cluster@1": 89.14,
+    "Cluster@5": 98.86,
+    "TSR": 27.58,
+    "CFPR": 10.86,
+    "TwinOnly_R@1": 67.78,
+    "avg_margin12": 0.0366
+  },
+  "flavor": {
+    "n": 2281,
+    "R@1": 64.75,
+    "R@5": 89.83,
+    "mAP": 75.42,
+    "Cluster@1": 80.45,
+    "Cluster@5": 93.69,
+    "TSR": 15.69,
+    "CFPR": 19.55,
+    "TwinOnly_R@1": 76.46,
+    "avg_margin12": 0.0483
+  },
+  "volume_type_ar": {
+    "n": 1972,
+    "R@1": 62.63,
+    "R@5": 96.3,
+    "mAP": 76.85,
+    "Cluster@1": 89.25,
+    "Cluster@5": 98.88,
+    "TSR": 26.62,
+    "CFPR": 10.75,
+    "TwinOnly_R@1": 69.02,
+    "avg_margin12": 0.0379
+  },
+  "volume_type_microtext": {
+    "n": 312,
+    "R@1": 54.81,
+    "R@5": 94.87,
+    "mAP": 71.59,
+    "Cluster@1": 88.46,
+    "Cluster@5": 98.72,
+    "TSR": 33.65,
+    "CFPR": 11.54,
+    "TwinOnly_R@1": 59.94,
+    "avg_margin12": 0.0285
+  },
+  "meta": {
+    "backbone": "/datadrive/haoyu/VolDec/models/siglip2-large-patch16-384",
+    "mode": "resize",
+    "dim": 1024
+  }
+}

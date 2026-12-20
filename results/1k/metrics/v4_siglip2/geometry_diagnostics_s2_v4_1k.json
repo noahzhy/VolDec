@@ -145,6 +145,39 @@
       "tilt_sim_drop_12": 0.0071,
       "tilt_r1_drop_12": 2.33,
       "sensitivity_ratio_vs_b3p": 15.77
+    },
+    "s2l_v4_full": {
+      "stretch_sim": [
+        0.886,
+        0.8948,
+        0.8971,
+        0.8989,
+        0.8948
+      ],
+      "stretch_r1": [
+        87.17,
+        85.83,
+        86.33,
+        86.67,
+        84.67
+      ],
+      "stretch_sim_drop_m20": 0.0111,
+      "stretch_sim_drop_p20": 0.0023,
+      "tilt_sim": [
+        0.8971,
+        0.8958,
+        0.8914,
+        0.8872
+      ],
+      "tilt_r1": [
+        86.33,
+        86.5,
+        85.83,
+        85.0
+      ],
+      "tilt_sim_drop_12": 0.0099,
+      "tilt_r1_drop_12": 1.33,
+      "sensitivity_ratio_vs_b3p": 8.54
     }
   }
 }

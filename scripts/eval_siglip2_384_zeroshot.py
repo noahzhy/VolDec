@@ -60,14 +60,14 @@ class ZSImgDS(Dataset):
 
 
 def run_smoke(model_dir: str, device: torch.device):
-    print(f"=== SigLIP 2-384 Smoke Test on {device} ===", flush=True)
+    print(f"=== SigLIP 2-384 Smoke Test ({model_dir}) on {device} ===", flush=True)
     model = VolDecNetV4SigLIP2(backbone_name=model_dir, lora_last_n=6, lora_rank=16, ar_alpha=0.10).to(device)
     n_train = sum(p.numel() for p in model.parameters() if p.requires_grad)
     keys = list(model.trainable_state_dict().keys())
     forbidden = [k for k in keys if any(t in k.lower() for t in ("siglip", "jepa", "text", "predictor", "input_mask"))]
-    print(f"[1] Trainable params: {n_train/1e6:.3f}M | state_keys={len(keys)} | forbidden={forbidden}", flush=True)
+    print(f"[1] hidden={model.hidden_dim} | Trainable params: {n_train/1e6:.3f}M | state_keys={len(keys)} | forbidden={forbidden}", flush=True)
     assert len(forbidden) == 0, f"Forbidden keys leaked: {forbidden}"
-    assert 3.0e6 <= n_train <= 4.5e6, f"Unexpected trainable params: {n_train}"
+    assert 3.0e6 <= n_train <= 6.5e6, f"Unexpected trainable params: {n_train}"
 
     model.eval()
     x_test = torch.randn(2, 3, 384, 384, device=device)
@@ -95,8 +95,10 @@ def run_smoke(model_dir: str, device: torch.device):
 
     # 4. Full B=72 step with homologous SigLIP 2 text + JEPA
     prompts = [build_sku_text_prompt(f"TEST BRAND {i} BOTTLE {16 + (i % 4) * 8} FL OZ") for i in range(36)]
-    sig_aux = SigLIP2TextAuxiliary(model_dir, prompts, device=device, direct_series_align=True).to(device)
-    jepa_aux = LatentJEPAPredictor(in_dim=768, pred_dim=384, depth=2, heads=6, grid=24).to(device)
+    sig_aux = SigLIP2TextAuxiliary(
+        model_dir, prompts, device=device, series_dim=model.series_dim, direct_series_align=True
+    ).to(device)
+    jepa_aux = LatentJEPAPredictor(in_dim=model.hidden_dim, pred_dim=384, depth=2, heads=6, grid=24).to(device)
 
     all_p = (
         [p for p in model.parameters() if p.requires_grad]
@@ -142,16 +144,16 @@ def run_smoke(model_dir: str, device: torch.device):
         flush=True,
     )
     assert math.isfinite(loss.item()), "Non-finite loss!"
-    assert peak_gb < 16.0, f"Peak VRAM {peak_gb:.2f} GB >= 16 GB!"
+    assert peak_gb < 20.0, f"Peak VRAM {peak_gb:.2f} GB >= 20 GB!"
     del model, sig_aux, jepa_aux, opt
     torch.cuda.empty_cache()
     print("=== SMOKE TEST PASSED! ===\n", flush=True)
 
 
 @torch.inference_mode()
-def encode_zs(vm, records, device, mode="resize"):
+def encode_zs(vm, records, device, mode="resize", batch_size=32):
     ds = ZSImgDS(records, size=384, mode=mode)
-    dl = DataLoader(ds, batch_size=64, shuffle=False, num_workers=6, pin_memory=True)
+    dl = DataLoader(ds, batch_size=batch_size, shuffle=False, num_workers=6, pin_memory=True)
     outs = []
     amp = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
     for x in dl:
@@ -161,7 +163,14 @@ def encode_zs(vm, records, device, mode="resize"):
     return np.concatenate(outs, axis=0)
 
 
-def run_zeroshot(root: Path, model_dir: str, device: torch.device):
+def run_zeroshot(
+    root: Path,
+    model_dir: str,
+    device: torch.device,
+    prefix: str = "zs_siglip2_384",
+    modes: tuple[str, ...] = ("letterbox", "resize"),
+    batch_size: int = 32,
+):
     data_dir = root / "data" / "mvp1000"
     out_dir = root / "results" / "1k" / "metrics" / "v4_siglip2"
     stress_dir = out_dir / "stress"
@@ -186,31 +195,39 @@ def run_zeroshot(root: Path, model_dir: str, device: torch.device):
     unseen_idx = [i for i, r in enumerate(q_recs) if sku_meta[r["sku_id"]]["cluster_id"] in unseen_set]
 
     vm = SiglipVisionModel.from_pretrained(model_dir, local_files_only=True).to(device).eval()
-    for mode in ("resize", "letterbox"):
-        print(f"=== Zero-Shot SigLIP 2-384 ({mode}) ===", flush=True)
-        ge = encode_zs(vm, g_recs, device, mode=mode)
-        qe = encode_zs(vm, q_recs, device, mode=mode)
+    for mode in modes:
+        t0 = time.time()
+        print(f"=== Zero-Shot {prefix} ({mode}, bs={batch_size}) ===", flush=True)
+        ge = encode_zs(vm, g_recs, device, mode=mode, batch_size=batch_size)
+        qe = encode_zs(vm, q_recs, device, mode=mode, batch_size=batch_size)
         sim = qe @ ge.T
+        print(f"  encoded in {time.time()-t0:.1f}s | dim={ge.shape[1]}", flush=True)
 
         m_all = compute_retrieval_metrics(sim, q_ids, g_ids, sku_meta)
-        print_metrics_summary(f"ZS SigLIP2-384 ({mode}) [Seen-1K]", m_all)
-        save_metrics(m_all, out_dir / f"zs_siglip2_384_{mode}.json", extra={"backbone": model_dir, "mode": mode})
+        print_metrics_summary(f"{prefix} ({mode}) [Seen-1K]", m_all)
+        save_metrics(m_all, out_dir / f"{prefix}_{mode}.json", extra={"backbone": model_dir, "mode": mode, "dim": int(ge.shape[1])})
 
         u_qids = [q_ids[i] for i in unseen_idx]
         m_un = compute_retrieval_metrics(sim[unseen_idx], u_qids, g_ids, sku_meta)
-        print_metrics_summary(f"ZS SigLIP2-384 ({mode}) [Unseen-40]", m_un)
-        save_metrics(m_un, stress_dir / f"unseen1k_zs_siglip2_384_{mode}.json", extra={"backbone": model_dir, "mode": mode})
+        print_metrics_summary(f"{prefix} ({mode}) [Unseen-40]", m_un)
+        save_metrics(m_un, stress_dir / f"unseen1k_{prefix}_{mode}.json", extra={"backbone": model_dir, "mode": mode, "dim": int(ge.shape[1])})
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", type=Path, default=Path("/datadrive/haoyu/VolDec"))
     ap.add_argument("--model-dir", default="/datadrive/haoyu/VolDec/models/siglip2-base-patch16-384")
+    ap.add_argument("--prefix", default="zs_siglip2_384")
+    ap.add_argument("--modes", default="letterbox,resize")
+    ap.add_argument("--batch-size", type=int, default=32)
+    ap.add_argument("--skip-smoke", action="store_true")
     ap.add_argument("--device", default="cuda:0")
     args = ap.parse_args()
     device = torch.device(args.device if torch.cuda.is_available() else "cpu")
-    run_smoke(args.model_dir, device)
-    run_zeroshot(args.root, args.model_dir, device)
+    modes = tuple(m.strip() for m in args.modes.split(",") if m.strip())
+    if not args.skip_smoke:
+        run_smoke(args.model_dir, device)
+    run_zeroshot(args.root, args.model_dir, device, prefix=args.prefix, modes=modes, batch_size=args.batch_size)
 
 
 if __name__ == "__main__":

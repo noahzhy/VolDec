@@ -204,7 +204,13 @@ class ARRoPEStripPoolHead(nn.Module):
         z_ar = torch.cat([fixed_log, fixed_frac, learned_16], dim=-1)  # (B, 32)
         return F.normalize(z_ar, dim=-1)
 
-    def forward(self, patch_tokens: torch.Tensor, patch_mask: torch.Tensor, geo_meta: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self,
+        patch_tokens: torch.Tensor,
+        patch_mask: torch.Tensor,
+        geo_meta: torch.Tensor,
+        return_grid_tokens: bool = False,
+    ):
         B, N, _ = patch_tokens.shape
         H, W = patch_mask.shape[1], patch_mask.shape[2]
         assert H * W == N, f"Token mismatch: {N} vs {H}x{W}"
@@ -215,6 +221,7 @@ class ARRoPEStripPoolHead(nn.Module):
         if self.use_ar_meta:
             gamma, beta = self.meta_mlp(geo_meta).chunk(2, dim=-1)
             h = h * (1.0 + 0.15 * torch.tanh(gamma.unsqueeze(1))) + 0.15 * beta.unsqueeze(1)
+        vol_grid_tokens = h
 
         D = h.shape[-1]
         x = h.view(B, H, W, D)
@@ -247,6 +254,8 @@ class ARRoPEStripPoolHead(nn.Module):
         else:
             z_pad = torch.zeros(B, self.ar_dim, device=z_vis.device, dtype=z_vis.dtype)
             z_vol = F.normalize(torch.cat([z_vis, z_pad], dim=-1), dim=-1)
+        if return_grid_tokens:
+            return z_vol, vol_grid_tokens
         return z_vol
 
 

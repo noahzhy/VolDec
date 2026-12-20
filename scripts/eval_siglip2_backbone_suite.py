@@ -92,6 +92,7 @@ def run_geom(root: Path, device, max_queries: int = 600):
     out_dir.mkdir(parents=True, exist_ok=True)
     dino_bb = str(root / "models" / "Cat2Real-DINOv3-384")
     s2_bb = str(root / "models" / "siglip2-base-patch16-384")
+    s2l_bb = str(root / "models" / "siglip2-large-patch16-384")
 
     with open(data_dir / "skus.csv", encoding="utf-8") as f:
         skus = list(csv.DictReader(f))
@@ -109,6 +110,7 @@ def run_geom(root: Path, device, max_queries: int = 600):
         ("voldec_v4_jepa", "v4_dino", ckpt_root / "voldec_v4_jepa" / "best.pt", False, (128, 128, 128), (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)),
         ("s2_v4_full_no_homog", "v4_s2", ckpt_root / "s2_v4_full_no_homog" / "best.pt", False, (128, 128, 128), (0.5, 0.5, 0.5), (0.5, 0.5, 0.5)),
         ("s2_v4_full", "v4_s2", ckpt_root / "s2_v4_full" / "best.pt", False, (128, 128, 128), (0.5, 0.5, 0.5), (0.5, 0.5, 0.5)),
+        ("s2l_v4_full", "v4_s2l", ckpt_root / "s2l_v4_full" / "best.pt", False, (128, 128, 128), (0.5, 0.5, 0.5), (0.5, 0.5, 0.5)),
     ]
     specs = [s for s in specs if s[2].exists()]
 
@@ -121,6 +123,8 @@ def run_geom(root: Path, device, max_queries: int = 600):
         ca = ck.get("args", {})
         if kind == "v4_s2":
             model = VolDecNetV4SigLIP2(backbone_name=s2_bb, ar_alpha=float(ca.get("ar_alpha", 0.10)), use_ar_meta=True).to(device)
+        elif kind == "v4_s2l":
+            model = VolDecNetV4SigLIP2(backbone_name=s2l_bb, ar_alpha=float(ca.get("ar_alpha", 0.10)), use_ar_meta=True).to(device)
         elif kind == "v4_dino":
             model = VolDecNetV4(backbone_name=dino_bb, ar_alpha=float(ca.get("ar_alpha", 0.10)), use_ar_meta=True).to(device)
         else:
@@ -183,20 +187,20 @@ def make_figs(root: Path, geom: dict | None):
     zs_seen = [
         ("DINOv2-S/14\n(Resize 224)", load_j(m1k / "b2_1k_dinov2_zeroshot.json")),
         ("Vanilla DINOv3\n(Resize, CLS)", load_j(ms / "zs_dinov3_vanilla_384_resize.json")),
-        ("Vanilla DINOv3\n(LB-W255, CLS)", load_j(ms / "zs_dinov3_vanilla_384_letterbox_w255.json")),
         ("Vanilla DINOv3\n(LB-G128, CLS)", load_j(ms / "zs_dinov3_vanilla_384_letterbox_g128.json")),
-        ("Vanilla SigLIP2\n(Resize 384)", load_j(ms / "zs_siglip2_384_resize.json")),
-        ("Vanilla SigLIP2\n(LB-G128)", load_j(ms / "zs_siglip2_384_letterbox.json")),
+        ("SigLIP2-Base\n(Resize 384)", load_j(ms / "zs_siglip2_384_resize.json")),
+        ("SigLIP2-Base\n(LB-G128)", load_j(ms / "zs_siglip2_384_letterbox.json")),
+        ("SigLIP2-Large\n(Resize 384)", load_j(ms / "zs_siglip2_large_384_resize.json")),
+        ("SigLIP2-Large\n(LB-G128)", load_j(ms / "zs_siglip2_large_384_letterbox.json")),
         ("Cat2Real-DINOv3\n(Resize 384)", load_j(m1k / "b1_1k_cat2real_resize.json")),
         ("Cat2Real-DINOv3\n(LB-W255)", load_j(m1k / "b1_1k_cat2real_letterbox.json")),
     ]
     zs_seen = [(l, d) for l, d in zs_seen if d is not None]
     zs_un = [
-        ("Vanilla DINOv3\n(Resize, CLS)", load_j(ms / "stress" / "unseen1k_zs_dinov3_vanilla_384_resize.json")),
         ("Vanilla DINOv3\n(LB-G128, CLS)", load_j(ms / "stress" / "unseen1k_zs_dinov3_vanilla_384_letterbox_g128.json")),
-        ("Vanilla SigLIP2\n(Resize 384)", load_j(ms / "stress" / "unseen1k_zs_siglip2_384_resize.json")),
-        ("Vanilla SigLIP2\n(LB-G128)", load_j(ms / "stress" / "unseen1k_zs_siglip2_384_letterbox.json")),
-        ("Cat2Real-DINOv3\n(Resize 384)", load_j(m1k / "stress" / "unseen1k_b1_resize.json")),
+        ("SigLIP2-Base\n(LB-G128)", load_j(ms / "stress" / "unseen1k_zs_siglip2_384_letterbox.json")),
+        ("SigLIP2-Large\n(Resize 384)", load_j(ms / "stress" / "unseen1k_zs_siglip2_large_384_resize.json")),
+        ("SigLIP2-Large\n(LB-G128)", load_j(ms / "stress" / "unseen1k_zs_siglip2_large_384_letterbox.json")),
         ("Cat2Real-DINOv3\n(LB-W255)", load_j(m1k / "stress" / "unseen1k_b1_letterbox.json")),
     ]
     zs_un = [(l, d) for l, d in zs_un if d is not None]
@@ -244,12 +248,13 @@ def make_figs(root: Path, geom: dict | None):
     # 1. 2x2 Ablation & Backbone Comparison (Seen-1K)
     entries = [
         ("Vanilla DINOv3\n(ZS LB-G128)", load_j(ms / "zs_dinov3_vanilla_384_letterbox_g128.json")),
-        ("SigLIP2-384\n(ZS LB-G128)", load_j(ms / "zs_siglip2_384_letterbox.json")),
-        ("S2-V4\nArch-Only", load_j(ms / "s2_v4_arch_only.json")),
-        ("S2-V4\n+Text Only", load_j(ms / "s2_v4_text_only.json")),
-        ("S2-V4\n+JEPA Only", load_j(ms / "s2_v4_jepa_only.json")),
-        ("S2-V4 Full\n(Text+JEPA)", load_j(ms / "s2_v4_full.json")),
-        ("S2-V4 Full\n(No Homog)", load_j(ms / "s2_v4_full_no_homog.json")),
+        ("S2-Base\n(ZS LB-G128)", load_j(ms / "zs_siglip2_384_letterbox.json")),
+        ("S2-Large\n(ZS LB-G128)", load_j(ms / "zs_siglip2_large_384_letterbox.json")),
+        ("S2-Base V4\nArch-Only", load_j(ms / "s2_v4_arch_only.json")),
+        ("S2-Base V4\n+Text Only", load_j(ms / "s2_v4_text_only.json")),
+        ("S2-Base V4\n+JEPA Only", load_j(ms / "s2_v4_jepa_only.json")),
+        ("S2-Base V4\nFull", load_j(ms / "s2_v4_full.json")),
+        ("S2-Large V4\nFull (Pure)", load_j(ms / "s2l_v4_full.json")),
         ("DINOv3 V4\n(Cross+JEPA)", load_j(md / "voldec_v4_full.json")),
         ("DINOv3 V5\n(Pure+JEPA)", load_j(md / "voldec_v4_jepa.json")),
     ]
@@ -272,7 +277,7 @@ def make_figs(root: Path, geom: dict | None):
     ax1.legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=4, fontsize=7.4, frameon=False)
 
     tsr = [d["volume"]["TSR"] for _, d in entries]
-    bt = ax2.bar(x, tsr, 0.58, color=["#bcbd22", "#7f7f7f", "#9467bd", "#1f77b4", "#17becf", "#d62728", "#ff7f0e", "#2ca02c", "#8c564b"][:len(x)])
+    bt = ax2.bar(x, tsr, 0.58, color=["#bcbd22", "#7f7f7f", "#e377c2", "#9467bd", "#1f77b4", "#17becf", "#ff7f0e", "#d62728", "#2ca02c", "#8c564b"][:len(x)])
     for rect in bt:
         h = rect.get_height()
         ax2.text(rect.get_x() + rect.get_width() / 2, h + 0.5, f"{h:.1f}%", ha="center", va="bottom", fontsize=7.5, fontweight="bold")
@@ -288,19 +293,20 @@ def make_figs(root: Path, geom: dict | None):
 
     # 2. Stress Tests (1-Shot-1K & Unseen-40)
     os_e = [
-        ("S2-V4\nJEPA-Only", load_j(ms / "stress" / "cs1_1k_s2_v4_jepa_only.json")),
-        ("S2-V4 Full\n(Text+JEPA)", load_j(ms / "stress" / "cs1_1k_s2_v4_full.json")),
+        ("S2-Base V4\nJEPA-Only", load_j(ms / "stress" / "cs1_1k_s2_v4_jepa_only.json")),
+        ("S2-Base V4\nFull", load_j(ms / "stress" / "cs1_1k_s2_v4_full.json")),
+        ("S2-Large V4\nFull", load_j(ms / "stress" / "cs1_1k_s2l_v4_full.json")),
         ("DINOv3 V4\n(Cross+JEPA)", load_j(md / "stress" / "cs1_1k_voldec_v4_nodiff.json")),
         ("DINOv3 V5\n(Pure+JEPA)", load_j(md / "stress" / "cs1_1k_voldec_v4_jepa.json")),
     ]
     os_e = [(l, d) for l, d in os_e if d is not None]
     un_e = [
         ("Vanilla DINOv3\n(ZS LB-G128)", load_j(ms / "stress" / "unseen1k_zs_dinov3_vanilla_384_letterbox_g128.json")),
-        ("SigLIP2-384\n(ZS LB-G128)", load_j(ms / "stress" / "unseen1k_zs_siglip2_384_letterbox.json")),
-        ("S2-V4\nJEPA-Only", load_j(ms / "stress" / "unseen1k_s2_v4_jepa_only.json")),
-        ("S2-V4 Full\n(Text+JEPA)", load_j(ms / "stress" / "unseen1k_s2_v4_full.json")),
+        ("S2-Base\n(ZS LB-G128)", load_j(ms / "stress" / "unseen1k_zs_siglip2_384_letterbox.json")),
+        ("S2-Large\n(ZS LB-G128)", load_j(ms / "stress" / "unseen1k_zs_siglip2_large_384_letterbox.json")),
+        ("S2-Base V4\nFull", load_j(ms / "stress" / "unseen1k_s2_v4_full.json")),
+        ("S2-Large V4\nFull", load_j(ms / "stress" / "unseen1k_s2l_v4_full.json")),
         ("Cat2Real-DINOv3\n(ZS LB-W255)", load_j(m1k / "stress" / "unseen1k_b1_letterbox.json")),
-        ("DINOv3 V4\n(Cross+JEPA)", load_j(md / "stress" / "unseen1k_voldec_v4_full.json")),
         ("DINOv3 V5\n(Pure+JEPA)", load_j(md / "stress" / "unseen1k_voldec_v4_jepa.json")),
     ]
     un_e = [(l, d) for l, d in un_e if d is not None]
@@ -346,12 +352,13 @@ def make_figs(root: Path, geom: dict | None):
         pal = {
             "b3p_forced_resize": ("#7f7f7f", "^:", "B3' Forced-Resize"),
             "voldec_v4_jepa": ("#2ca02c", "D-.", "DINOv3 V5 (homog=0.12)"),
-            "s2_v4_full_no_homog": ("#1f77b4", "s--", "SigLIP2-V4 (homog=0.0)"),
-            "s2_v4_full": ("#d62728", "o-", "SigLIP2-V4 (homog=0.12)"),
+            "s2_v4_full_no_homog": ("#1f77b4", "s--", "S2-Base V4 (homog=0.0)"),
+            "s2_v4_full": ("#ff7f0e", "o-", "S2-Base V4 (homog=0.12)"),
+            "s2l_v4_full": ("#d62728", "P-", "S2-Large V4 (homog=0.12)"),
         }
         xs_st = [int(round(f * 100)) for f in geom["stretch_factors"]]
         xs_ti = [int(round(t * 100)) for t in geom["tilt_factors"]]
-        fig, axes = plt.subplots(1, 3, figsize=(16.8, 5.8))
+        fig, axes = plt.subplots(1, 3, figsize=(17.0, 6.2))
         for name, d in geom["models"].items():
             col, sty, lbl = pal[name]
             rt = d.get("sensitivity_ratio_vs_b3p", 1.0)
@@ -359,11 +366,11 @@ def make_figs(root: Path, geom: dict | None):
             axes[1].plot(xs_ti, [v - d["tilt_sim"][0] for v in d["tilt_sim"]], sty, color=col, lw=2.2, label=f"{lbl} (Δ12%={-d['tilt_sim_drop_12']:.4f})")
             axes[2].plot(xs_ti, d["tilt_r1"], sty, color=col, lw=2.2, label=f"{lbl} (Δ12%={-d['tilt_r1_drop_12']:.2f} pp)")
         axes[0].axvline(0, color="#ccc", ls="--", lw=1); axes[0].axhline(0, color="#ddd", lw=0.8)
-        axes[0].set_title("±20% Stretch: Δ Cosine Sim", pad=56); axes[0].set_xlabel("Width Stretch (%)"); axes[0].set_ylabel("Δ Cosine Sim vs 0%"); axes[0].set_xticks(xs_st); axes[0].grid(alpha=0.28)
+        axes[0].set_title("±20% Stretch: Δ Cosine Sim", pad=70); axes[0].set_xlabel("Width Stretch (%)"); axes[0].set_ylabel("Δ Cosine Sim vs 0%"); axes[0].set_xticks(xs_st); axes[0].grid(alpha=0.28)
         axes[0].legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=1, fontsize=7.2, frameon=False)
-        axes[1].set_title("0%→12% Tilt: Δ Cosine Sim", pad=56); axes[1].set_xlabel("Perspective Tilt (%)"); axes[1].set_ylabel("Δ Cosine Sim vs 0%"); axes[1].set_xticks(xs_ti); axes[1].grid(alpha=0.28)
+        axes[1].set_title("0%→12% Tilt: Δ Cosine Sim", pad=70); axes[1].set_xlabel("Perspective Tilt (%)"); axes[1].set_ylabel("Δ Cosine Sim vs 0%"); axes[1].set_xticks(xs_ti); axes[1].grid(alpha=0.28)
         axes[1].legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=1, fontsize=7.2, frameon=False)
-        axes[2].set_title("0%→12% Tilt: Volume $z_{vol}$ R@1", pad=56); axes[2].set_xlabel("Perspective Tilt (%)"); axes[2].set_ylabel("Volume $z_{vol}$ R@1 (%)"); axes[2].set_xticks(xs_ti); axes[2].grid(alpha=0.28)
+        axes[2].set_title("0%→12% Tilt: Volume $z_{vol}$ R@1", pad=70); axes[2].set_xlabel("Perspective Tilt (%)"); axes[2].set_ylabel("Volume $z_{vol}$ R@1 (%)"); axes[2].set_xticks(xs_ti); axes[2].grid(alpha=0.28)
         axes[2].legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=1, fontsize=7.2, frameon=False)
         plt.tight_layout()
         plt.savefig(figs / "s2_v4_homog_diagnostics.png", dpi=180)

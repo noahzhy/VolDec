@@ -29,7 +29,7 @@ class VolDecNetV4SigLIP2(nn.Module):
         lora_rank: int = 16,
         lora_alpha: float = 32.0,
         lora_dropout: float = 0.05,
-        series_dim: int = 768,
+        series_dim: int | None = None,
         vol_dim: int = 256,
         detail_dim: int = 128,
         detail_grid: int = 8,
@@ -39,7 +39,6 @@ class VolDecNetV4SigLIP2(nn.Module):
         super().__init__()
         self.backbone_name = backbone_name
         self.lora_last_n = lora_last_n
-        self.series_dim = series_dim
         self.vol_dim = vol_dim
         self.detail_dim = detail_dim
         self.detail_grid = detail_grid
@@ -48,9 +47,11 @@ class VolDecNetV4SigLIP2(nn.Module):
 
         self.backbone = SiglipVisionModel.from_pretrained(backbone_name, local_files_only=True)
         cfg = self.backbone.config
-        self.hidden_dim = cfg.hidden_size  # 768
+        self.hidden_dim = cfg.hidden_size  # 768 (Base) or 1024 (Large)
         self.patch_size = cfg.patch_size   # 16
-        assert series_dim == self.hidden_dim, f"Expected series_dim={self.hidden_dim}, got {series_dim}"
+        self.series_dim = self.hidden_dim if series_dim is None else series_dim
+        series_dim = self.series_dim
+        assert self.series_dim == self.hidden_dim, f"Expected series_dim={self.hidden_dim}, got {self.series_dim}"
 
         # Freeze 100% of base SigLIP 2 vision weights
         for p in self.backbone.parameters():
@@ -163,6 +164,7 @@ class VolDecNetV4SigLIP2(nn.Module):
         patch_mask: torch.Tensor,
         geo_meta: torch.Tensor,
         return_raw_patches: bool = False,
+        return_vol_grid: bool = False,
     ):
         _, patch_toks = self.extract_tokens(x_letterbox)
         g_in = int(round(math.sqrt(patch_toks.shape[1])))
@@ -171,10 +173,18 @@ class VolDecNetV4SigLIP2(nn.Module):
             if (patch_mask.shape[1] != g_in or patch_mask.shape[2] != g_in)
             else patch_mask.float()
         )
-        z_vol = self.vol_head(patch_toks, pm, geo_meta)
+        if return_vol_grid:
+            z_vol, vol_grid = self.vol_head(patch_toks, pm, geo_meta, return_grid_tokens=True)
+        else:
+            z_vol = self.vol_head(patch_toks, pm, geo_meta)
+            vol_grid = None
         z_det, det_mask = self.detail_head(patch_toks, pm)
+        if return_raw_patches and return_vol_grid:
+            return z_vol, z_det, det_mask, patch_toks, vol_grid
         if return_raw_patches:
             return z_vol, z_det, det_mask, patch_toks
+        if return_vol_grid:
+            return z_vol, z_det, det_mask, vol_grid
         return z_vol, z_det, det_mask
 
     def forward(
@@ -185,13 +195,24 @@ class VolDecNetV4SigLIP2(nn.Module):
         geo_meta: torch.Tensor,
         x_detail: torch.Tensor | None = None,
         return_raw_patches: bool = False,
+        return_vol_grid: bool = False,
     ):
         z_series = self.encode_series(x_resize)
         if x_detail is None:
-            out_vd = self.encode_vol_and_detail(x_vol, patch_mask, geo_meta, return_raw_patches=return_raw_patches)
+            out_vd = self.encode_vol_and_detail(
+                x_vol, patch_mask, geo_meta,
+                return_raw_patches=return_raw_patches,
+                return_vol_grid=return_vol_grid,
+            )
+            if return_raw_patches and return_vol_grid:
+                z_vol, z_det, det_mask, raw_pt, vol_grid = out_vd
+                return {"z_series": z_series, "z_vol": z_vol, "z_detail": z_det, "det_mask": det_mask, "raw_patches": raw_pt, "vol_grid_tokens": vol_grid}
             if return_raw_patches:
                 z_vol, z_det, det_mask, raw_pt = out_vd
                 return {"z_series": z_series, "z_vol": z_vol, "z_detail": z_det, "det_mask": det_mask, "raw_patches": raw_pt}
+            if return_vol_grid:
+                z_vol, z_det, det_mask, vol_grid = out_vd
+                return {"z_series": z_series, "z_vol": z_vol, "z_detail": z_det, "det_mask": det_mask, "vol_grid_tokens": vol_grid}
             z_vol, z_det, det_mask = out_vd
             return {"z_series": z_series, "z_vol": z_vol, "z_detail": z_det, "det_mask": det_mask}
 
@@ -202,10 +223,16 @@ class VolDecNetV4SigLIP2(nn.Module):
             if (patch_mask.shape[1] != g_in or patch_mask.shape[2] != g_in)
             else patch_mask.float()
         )
-        z_vol = self.vol_head(pt_vol, pm, geo_meta)
+        if return_vol_grid:
+            z_vol, vol_grid = self.vol_head(pt_vol, pm, geo_meta, return_grid_tokens=True)
+        else:
+            z_vol = self.vol_head(pt_vol, pm, geo_meta)
+            vol_grid = None
         _, pt_det = self.extract_tokens(x_detail)
         z_det, det_mask = self.detail_head(pt_det, pm)
         res = {"z_series": z_series, "z_vol": z_vol, "z_detail": z_det, "det_mask": det_mask}
         if return_raw_patches:
             res["raw_patches"] = pt_det
+        if return_vol_grid:
+            res["vol_grid_tokens"] = vol_grid
         return res

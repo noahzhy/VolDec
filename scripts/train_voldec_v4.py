@@ -34,6 +34,7 @@ from voldec.data.transforms import (
     make_vol_photometric_aug,
 )
 from voldec.eval.metrics import compute_retrieval_metrics, print_metrics_summary, save_metrics
+from voldec.models.diffusion_jepa_aux import DiffusionJEPADistillAux, FrozenDiffusionLatentTeacher
 from voldec.models.jepa_aux import LatentJEPAPredictor, sample_jepa_block_mask
 from voldec.models.siglip2_aux import SigLIP2TextAuxiliary, build_sku_text_prompt
 from voldec.models.voldec_net import decorrelation_loss, maxsim_score_matrix, patch_detail_infonce, supcon_loss
@@ -205,10 +206,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", type=Path, default=Path("/datadrive/haoyu/VolDec"))
     ap.add_argument("--run-name", required=True)
-    ap.add_argument("--scenario", choices=["seen", "oneshot", "unseen40"], default="seen")
+    ap.add_argument("--scenario", choices=["seen", "oneshot", "unseen40", "zeroshot200", "oneshot200", "oneshot_unseen40"], default="seen")
     ap.add_argument("--backbone-type", choices=["dinov3", "siglip2"], default="dinov3")
     ap.add_argument("--backbone", default="/datadrive/haoyu/VolDec/models/Cat2Real-DINOv3-384")
     ap.add_argument("--siglip-dir", default="/datadrive/haoyu/VolDec/models/siglip2-base-patch16-224")
+    ap.add_argument("--init-from", type=Path, default=None, help="Optional warm-start inference checkpoint (best.pt)")
+    ap.add_argument("--subset-json", type=Path, default=None, help="Optional JSON containing sku_ids list for cold-start subsets")
     ap.add_argument("--metrics-subdir", default="v4")
     ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--size", type=int, default=384)
@@ -224,6 +227,9 @@ def main():
     ap.add_argument("--weight-decay", type=float, default=1e-4)
     ap.add_argument("--lambda-siglip", type=float, default=0.4)
     ap.add_argument("--lambda-jepa", type=float, default=0.5)
+    ap.add_argument("--lambda-diff-jepa", type=float, default=0.0, help="Weight for frozen Diffusion U-Net latent D-JEPA distillation")
+    ap.add_argument("--diff-ckpt", type=Path, default=Path("/datadrive/haoyu/VolDec/results/1k/diffusion_full1k/fit/refiner.pt"))
+    ap.add_argument("--diff-weights", type=Path, default=Path("/datadrive/haoyu/VolDec/third_party/train-product-diffusion/assets/weights"))
     ap.add_argument("--lambda-vol", type=float, default=1.0)
     ap.add_argument("--lambda-detail", type=float, default=1.0)
     ap.add_argument("--beta-decorr", type=float, default=0.25)
@@ -267,9 +273,18 @@ def main():
     }
 
     unseen_set = set()
-    if args.scenario == "unseen40":
+    if args.scenario in ("unseen40", "oneshot_unseen40"):
         with open(data_dir / "unseen_40_clusters.json") as f:
             unseen_set = set(json.load(f)["unseen_clusters"])
+
+    subset_ids = None
+    if args.scenario in ("zeroshot200", "oneshot200"):
+        sj = args.subset_json if args.subset_json is not None else (data_dir / "coldstart_200_skus.json")
+        with open(sj, encoding="utf-8") as f:
+            subset_ids = set(json.load(f)["sku_ids"])
+    elif args.subset_json is not None:
+        with open(args.subset_json, encoding="utf-8") as f:
+            subset_ids = set(json.load(f)["sku_ids"])
 
     by_sku_tr = defaultdict(list)
     for r in tr_crops:
@@ -284,14 +299,22 @@ def main():
         sid, cid, rt = s["sku_id"], s["cluster_id"], s["routing_type"]
         if args.scenario == "unseen40" and cid in unseen_set:
             continue
+        if args.scenario == "oneshot_unseen40" and cid not in unseen_set:
+            continue
+        if subset_ids is not None and sid not in subset_ids:
+            continue
         train_sku_ids.append(sid)
         cats = sorted((data_dir / "catalog" / sid).glob("cat_*.jpg"))
-        for cp in cats[: (1 if args.scenario == "oneshot" else 2)]:
+        n_cats = 1 if args.scenario in ("oneshot", "zeroshot200", "oneshot200", "oneshot_unseen40") else 2
+        for cp in cats[:n_cats]:
             fit_records.append({"path": str(cp), "sku_id": sid, "cluster_id": cid, "routing_type": rt, "is_catalog": True})
 
         crops = list(by_sku_tr[sid])
         rng.shuffle(crops)
-        if args.scenario == "oneshot":
+        if args.scenario == "zeroshot200":
+            fit_slice = []
+            dev_slice = []
+        elif args.scenario in ("oneshot", "oneshot200", "oneshot_unseen40"):
             fit_slice = crops[:1]
             dev_slice = []
         else:
@@ -318,7 +341,12 @@ def main():
         {"path": s["primary_catalog_path"], "sku_id": s["sku_id"], "cluster_id": s["cluster_id"], "routing_type": s["routing_type"], "is_catalog": True}
         for s in skus
     ]
-    eval_va = [r for r in va_crops if (args.scenario != "unseen40" or sku_meta[r["product_id"]]["cluster_id"] in unseen_set)]
+    if args.scenario in ("unseen40", "oneshot_unseen40"):
+        eval_va = [r for r in va_crops if sku_meta[r["product_id"]]["cluster_id"] in unseen_set]
+    elif subset_ids is not None:
+        eval_va = [r for r in va_crops if r["product_id"] in subset_ids]
+    else:
+        eval_va = list(va_crops)
     val_records = [
         {
             "path": r["local_path"], "sku_id": r["product_id"], "cluster_id": r["cluster_id"],
@@ -327,6 +355,10 @@ def main():
         }
         for r in eval_va
     ]
+
+    # Hard purity guard: NEVER allow synthetic diffusion images into gallery or validation sets!
+    assert all("diffusion" not in r["path"].lower() for r in gallery_records), "Synthetic image leaked into gallery!"
+    assert all("diffusion" not in r["path"].lower() for r in val_records), "Synthetic image leaked into val!"
 
     sorted_train_skus = sorted(set(train_sku_ids))
     sku_to_idx = {s: i for i, s in enumerate(sorted_train_skus)}
@@ -339,9 +371,10 @@ def main():
     norm_std = (0.5, 0.5, 0.5) if is_siglip_bb else (0.229, 0.224, 0.225)
     print(
         f"[{args.run_name}] V4({args.backbone_type}) scenario={args.scenario} λ_siglip={args.lambda_siglip} λ_jepa={args.lambda_jepa} "
-        f"ar_alpha={args.ar_alpha} homog={args.homog_max_warp} fill={args.letterbox_fill} "
+        f"λ_diff_jepa={args.lambda_diff_jepa} ar_alpha={args.ar_alpha} homog={args.homog_max_warp} fill={args.letterbox_fill} "
         f"diff={args.diff_dir.name if args.diff_dir else 'None'}(max={args.diff_max_per_sku}) "
-        f"fit={len(fit_records)} dev={len(dev_records)} val={len(val_records)} device={device}",
+        f"init={args.init_from.parent.name if args.init_from else 'None'} "
+        f"skus={len(sorted_train_skus)} fit={len(fit_records)} dev={len(dev_records)} val={len(val_records)} device={device}",
         flush=True,
     )
 
@@ -363,8 +396,14 @@ def main():
             use_ar_meta=True,
         ).to(device)
         arch_tag = "voldec_v4"
+
+    if args.init_from is not None:
+        ck_init = torch.load(args.init_from, map_location="cpu", weights_only=False)
+        model.load_trainable_state_dict(ck_init["trainable"])
+        print(f"[{args.run_name}] Warm-started trainable inference weights from {args.init_from}", flush=True)
+
     n_train_enc = sum(p.numel() for p in model.parameters() if p.requires_grad)
-    print(f"[{args.run_name}] Inference encoder trainable params: {n_train_enc/1e6:.3f}M (0 text / 0 JEPA params)", flush=True)
+    print(f"[{args.run_name}] Inference encoder trainable params: {n_train_enc/1e6:.3f}M (0 text / 0 JEPA / 0 diff params)", flush=True)
 
     # Training-only auxiliary modules (NEVER saved into inference best.pt!)
     siglip_aux = None
@@ -393,6 +432,25 @@ def main():
             ema_decay=0.996,
         ).to(device)
 
+    diff_teacher = None
+    diff_aux = None
+    if args.lambda_diff_jepa > 0.0:
+        print(f"[{args.run_name}] Mounting FrozenDiffusionLatentTeacher from {args.diff_ckpt} (NO synthetic RGB gen!)", flush=True)
+        diff_teacher = FrozenDiffusionLatentTeacher(
+            checkpoint_path=args.diff_ckpt,
+            weights_dir=args.diff_weights,
+            grid=args.size // model.patch_size,
+            timesteps=(150, 230, 300),
+            input_size=192,
+        ).to(device).eval()
+        diff_aux = DiffusionJEPADistillAux(
+            route_to_idx=route_to_idx,
+            vol_grid_dim=256,
+            jepa_pred_dim=384,
+            teacher_dim=diff_teacher.teacher_dim,
+            jepa_weight=0.5 if jepa_aux is not None else 0.0,
+        ).to(device)
+
     ds = VolDecV4Dataset(
         fit_records, size=args.size, patch_size=model.patch_size, is_train=True,
         letterbox_fill=fill_rgb, homog_max_warp=args.homog_max_warp,
@@ -417,6 +475,8 @@ def main():
         aux_params.extend([p for p in siglip_aux.parameters() if p.requires_grad])
     if jepa_aux is not None:
         aux_params.extend([p for p in jepa_aux.parameters() if p.requires_grad])
+    if diff_aux is not None:
+        aux_params.extend([p for p in diff_aux.parameters() if p.requires_grad])
 
     param_groups = [
         {"params": lora_params, "lr": args.lr_lora, "weight_decay": args.weight_decay},
@@ -440,6 +500,10 @@ def main():
             siglip_aux.train()
         if jepa_aux is not None:
             jepa_aux.train()
+        if diff_aux is not None:
+            diff_aux.train()
+        if diff_teacher is not None:
+            diff_teacher.eval()
         sampler.set_epoch(ep)
         ep_l = defaultdict(list)
 
@@ -455,7 +519,11 @@ def main():
 
             opt.zero_grad(set_to_none=True)
             with torch.amp.autocast("cuda", dtype=amp):
-                out = model(xs, xv, pm, gm, x_detail=xd, return_raw_patches=(jepa_aux is not None))
+                out = model(
+                    xs, xv, pm, gm, x_detail=xd,
+                    return_raw_patches=(jepa_aux is not None),
+                    return_vol_grid=(diff_aux is not None),
+                )
                 l_ser = supcon_loss(out["z_series"], yc, temperature=0.10)
 
                 same_c = yc.unsqueeze(0) == yc.unsqueeze(1)
@@ -475,15 +543,30 @@ def main():
                     loss = loss + args.lambda_siglip * l_sig
                     ep_l["siglip"].append(float(l_sig.item()))
 
+                jmask = None
+                jepa_pred = None
                 if jepa_aux is not None:
                     jmask = sample_jepa_block_mask(xd, pm, patch_size=model.patch_size, ratio_min=0.40, ratio_max=0.50)
                     if is_siglip_bb:
                         _, ctx_pt = model.extract_tokens(xd, bool_masked_pos=jmask, mask_token=jepa_aux.input_mask_token)
                     else:
                         _, ctx_pt = model.extract_tokens(xd, bool_masked_pos=jmask)
-                    l_jepa = jepa_aux(ctx_pt, out["raw_patches"], jmask, pm)
+                    if diff_aux is not None:
+                        l_jepa, jepa_pred = jepa_aux(ctx_pt, out["raw_patches"], jmask, pm, return_pred=True)
+                    else:
+                        l_jepa = jepa_aux(ctx_pt, out["raw_patches"], jmask, pm)
                     loss = loss + args.lambda_jepa * l_jepa
                     ep_l["jepa"].append(float(l_jepa.item()))
+
+                if diff_teacher is not None and diff_aux is not None:
+                    t_diff = diff_teacher(xv, norm_mean=norm_mean, norm_std=norm_std)
+                    l_djepa, d_stats = diff_aux(
+                        out["vol_grid_tokens"], t_diff, pm, yr,
+                        jepa_pred=jepa_pred, jepa_mask=jmask,
+                    )
+                    loss = loss + args.lambda_diff_jepa * l_djepa
+                    ep_l["djepa"].append(float(l_djepa.item()))
+                    ep_l["d_act"].append(d_stats["diff_active_frac"])
 
                 ep_l["ser"].append(float(l_ser.item()))
                 ep_l["vol"].append(float(l_vol.item()))
@@ -501,21 +584,24 @@ def main():
         if ep in (1, 4, 8, 12, args.epochs) or ep == args.epochs:
             sig_s = f", sig={np.mean(ep_l['siglip']):.3f}" if "siglip" in ep_l else ""
             jepa_s = f", jepa={np.mean(ep_l['jepa']):.3f}" if "jepa" in ep_l else ""
+            dj_s = f", djepa={np.mean(ep_l['djepa']):.3f}" if "djepa" in ep_l else ""
             print(
                 f"[{args.run_name}] Ep {ep:02d}/{args.epochs} ({time.time()-t0:.0f}s) | "
                 f"loss={np.mean(ep_l['total']):.4f} (ser={np.mean(ep_l['ser']):.3f}, "
                 f"vol={np.mean(ep_l['vol']):.3f}, dec={np.mean(ep_l['dec']):.3f}, "
-                f"det={np.mean(ep_l['det']):.3f}{sig_s}{jepa_s})",
+                f"det={np.mean(ep_l['det']):.3f}{sig_s}{jepa_s}{dj_s})",
                 flush=True,
             )
         history.append({"epoch": ep, **{k: round(float(np.mean(v)), 5) for k, v in ep_l.items()}})
 
-    # Unload training-only modules BEFORE saving / evaluating -> ZERO text/JEPA latency!
-    del siglip_aux, jepa_aux
+    # Unload training-only modules BEFORE saving / evaluating -> ZERO text/JEPA/Diffusion latency!
+    if diff_teacher is not None:
+        diff_teacher.remove_hooks()
+    del siglip_aux, jepa_aux, diff_teacher, diff_aux
     torch.cuda.empty_cache()
 
     enc_state = model.trainable_state_dict()
-    forbidden = [k for k in enc_state if any(t in k.lower() for t in ("siglip", "jepa", "text", "predictor"))]
+    forbidden = [k for k in enc_state if any(t in k.lower() for t in ("siglip", "jepa", "text", "predictor", "diff", "unet", "taesd"))]
     assert len(forbidden) == 0, f"Auxiliary keys leaked into inference checkpoint: {forbidden}"
 
     torch.save({
@@ -540,7 +626,7 @@ def main():
     m_s1 = compute_retrieval_metrics(vs_sim, q_ids, g_ids, sku_meta)
     m_vol = compute_retrieval_metrics(vv_sim, q_ids, g_ids, sku_meta)
     m_det = compute_retrieval_metrics(vd_sim, q_ids, g_ids, sku_meta)
-    print_metrics_summary(f"{args.run_name} [Stage 1 z_series 768-d]", m_s1)
+    print_metrics_summary(f"{args.run_name} [Stage 1 z_series {model.series_dim}-d]", m_s1)
     print_metrics_summary(f"{args.run_name} [z_vol 256-d only]", m_vol)
     print_metrics_summary(f"{args.run_name} [z_detail 64x128 MaxSim only]", m_det)
 
@@ -575,6 +661,8 @@ def main():
         "zero_aux_at_inference": True,
         "lambda_siglip": args.lambda_siglip,
         "lambda_jepa": args.lambda_jepa,
+        "lambda_diff_jepa": args.lambda_diff_jepa,
+        "init_from": str(args.init_from) if args.init_from else None,
         "ar_alpha": args.ar_alpha,
         "homog_max_warp": args.homog_max_warp,
         "letterbox_fill": args.letterbox_fill,
