@@ -1,0 +1,16 @@
+{
+  "n_volume_sample": 500,
+  "any_text_rate_pct": 95.8,
+  "true_spec_hit_rate_pct": 37.8,
+  "unique_correct_spec_pct": 32.6,
+  "wrong_unique_spec_pct": 0.0,
+  "ambiguous_or_missing_pct": 67.4,
+  "type_ar_n": 432,
+  "type_ar_true_spec_hit_pct": 37.96,
+  "type_microtext_n": 68,
+  "type_microtext_true_spec_hit_pct": 36.76,
+  "ocr_latency_p50_ms": 293.38,
+  "ocr_latency_p99_ms": 611.49,
+  "estimated_cascade_volume_r1_pct": 78.46,
+  "base_cat2real_volume_r1_pct": 68.04
+}

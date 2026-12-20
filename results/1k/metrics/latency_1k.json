@@ -1,0 +1,32 @@
+{
+  "mvp_1k_cpu": {
+    "n_gallery": 1000,
+    "top_k": 30,
+    "stage1_faiss": {
+      "p50_ms": 0.09,
+      "p95_ms": 0.119,
+      "p99_ms": 0.226,
+      "mean_ms": 0.093
+    },
+    "stage2_gated_rerank_cpu": {
+      "p50_ms": 51.819,
+      "p95_ms": 71.177,
+      "p99_ms": 83.871,
+      "mean_ms": 53.239
+    },
+    "total_cpu": {
+      "p50_ms": 51.926,
+      "p95_ms": 71.264,
+      "p99_ms": 83.987,
+      "mean_ms": 53.333
+    }
+  },
+  "mvp_1k_gpu_fp16": {
+    "n_gallery": 1000,
+    "top_k": 30,
+    "p50_ms": 2.311,
+    "p95_ms": 2.351,
+    "p99_ms": 2.358,
+    "mean_ms": 2.142
+  }
+}

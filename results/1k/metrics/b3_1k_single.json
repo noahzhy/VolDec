@@ -1,0 +1,144 @@
+{
+  "overall": {
+    "n": 8559,
+    "R@1": 91.34,
+    "R@5": 99.1,
+    "mAP": 94.81,
+    "Cluster@1": 95.05,
+    "Cluster@5": 99.38,
+    "TSR": 3.7,
+    "CFPR": 4.95,
+    "TwinOnly_R@1": 92.42,
+    "avg_margin12": 0.2218
+  },
+  "easy": {
+    "n": 3994,
+    "R@1": 94.17,
+    "R@5": 98.87,
+    "mAP": 96.26,
+    "Cluster@1": 94.17,
+    "Cluster@5": 98.87,
+    "TSR": 0.0,
+    "CFPR": 5.83,
+    "TwinOnly_R@1": null,
+    "avg_margin12": 0.2209
+  },
+  "volume": {
+    "n": 2284,
+    "R@1": 84.46,
+    "R@5": 99.26,
+    "mAP": 91.01,
+    "Cluster@1": 96.32,
+    "Cluster@5": 99.91,
+    "TSR": 11.87,
+    "CFPR": 3.68,
+    "TwinOnly_R@1": 87.3,
+    "avg_margin12": 0.2066
+  },
+  "flavor": {
+    "n": 2281,
+    "R@1": 93.29,
+    "R@5": 99.34,
+    "mAP": 96.1,
+    "Cluster@1": 95.31,
+    "Cluster@5": 99.74,
+    "TSR": 2.02,
+    "CFPR": 4.69,
+    "TwinOnly_R@1": 97.54,
+    "avg_margin12": 0.2387
+  },
+  "volume_type_ar": {
+    "n": 1972,
+    "R@1": 85.24,
+    "R@5": 99.19,
+    "mAP": 91.47,
+    "Cluster@1": 96.1,
+    "Cluster@5": 99.9,
+    "TSR": 10.85,
+    "CFPR": 3.9,
+    "TwinOnly_R@1": 88.24,
+    "avg_margin12": 0.2099
+  },
+  "volume_type_microtext": {
+    "n": 312,
+    "R@1": 79.49,
+    "R@5": 99.68,
+    "mAP": 88.07,
+    "Cluster@1": 97.76,
+    "Cluster@5": 100.0,
+    "TSR": 18.27,
+    "CFPR": 2.24,
+    "TwinOnly_R@1": 81.41,
+    "avg_margin12": 0.1856
+  },
+  "meta": {
+    "train_sec": 1197.9,
+    "history": [
+      {
+        "epoch": 1,
+        "total": 0.6568
+      },
+      {
+        "epoch": 2,
+        "total": 0.52896
+      },
+      {
+        "epoch": 3,
+        "total": 0.47038
+      },
+      {
+        "epoch": 4,
+        "total": 0.36905
+      },
+      {
+        "epoch": 5,
+        "total": 0.31779
+      },
+      {
+        "epoch": 6,
+        "total": 0.28511
+      },
+      {
+        "epoch": 7,
+        "total": 0.24464
+      },
+      {
+        "epoch": 8,
+        "total": 0.21501
+      },
+      {
+        "epoch": 9,
+        "total": 0.2004
+      },
+      {
+        "epoch": 10,
+        "total": 0.20119
+      },
+      {
+        "epoch": 11,
+        "total": 0.18549
+      },
+      {
+        "epoch": 12,
+        "total": 0.16768
+      },
+      {
+        "epoch": 13,
+        "total": 0.16067
+      },
+      {
+        "epoch": 14,
+        "total": 0.15462
+      },
+      {
+        "epoch": 15,
+        "total": 0.14707
+      },
+      {
+        "epoch": 16,
+        "total": 0.16058
+      }
+    ],
+    "trainable_M": 4.51
+  }
+}
