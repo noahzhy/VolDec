@@ -1,0 +1,154 @@
+{
+  "stretch_factors": [
+    -0.2,
+    -0.1,
+    0.0,
+    0.1,
+    0.2
+  ],
+  "tilt_factors": [
+    0.0,
+    0.04,
+    0.08,
+    0.12
+  ],
+  "n_queries": 600,
+  "models": {
+    "b3p_forced_resize": {
+      "stretch_sim": [
+        0.8312,
+        0.8324,
+        0.8325,
+        0.8328,
+        0.8328
+      ],
+      "stretch_r1": [
+        86.5,
+        87.0,
+        86.67,
+        87.0,
+        87.33
+      ],
+      "stretch_sim_drop_m20": 0.0013,
+      "stretch_sim_drop_p20": -0.0003,
+      "stretch_r1_drop_m20": 0.17,
+      "tilt_sim": [
+        0.8325,
+        0.8245,
+        0.8165,
+        0.8043
+      ],
+      "tilt_r1": [
+        86.67,
+        85.33,
+        83.83,
+        82.5
+      ],
+      "tilt_sim_drop_12": 0.0282,
+      "tilt_r1_drop_12": 4.17,
+      "stretch_sensitivity_ratio_vs_b3p": 1.0
+    },
+    "voldec_v2_nocd_diff": {
+      "stretch_sim": [
+        0.8526,
+        0.8605,
+        0.8621,
+        0.8618,
+        0.8639
+      ],
+      "stretch_r1": [
+        84.0,
+        85.5,
+        86.0,
+        84.83,
+        86.5
+      ],
+      "stretch_sim_drop_m20": 0.0095,
+      "stretch_sim_drop_p20": -0.0018,
+      "stretch_r1_drop_m20": 2.0,
+      "tilt_sim": [
+        0.8621,
+        0.8552,
+        0.8461,
+        0.8375
+      ],
+      "tilt_r1": [
+        86.0,
+        85.5,
+        83.83,
+        80.5
+      ],
+      "tilt_sim_drop_12": 0.0246,
+      "tilt_r1_drop_12": 5.5,
+      "stretch_sensitivity_ratio_vs_b3p": 7.31
+    },
+    "voldec_v3_homog_diff1k": {
+      "stretch_sim": [
+        0.8708,
+        0.8757,
+        0.8768,
+        0.8776,
+        0.8796
+      ],
+      "stretch_r1": [
+        84.83,
+        85.67,
+        85.33,
+        86.5,
+        85.83
+      ],
+      "stretch_sim_drop_m20": 0.006,
+      "stretch_sim_drop_p20": -0.0028,
+      "stretch_r1_drop_m20": 0.5,
+      "tilt_sim": [
+        0.8768,
+        0.8718,
+        0.8652,
+        0.8602
+      ],
+      "tilt_r1": [
+        85.33,
+        85.0,
+        83.33,
+        83.83
+      ],
+      "tilt_sim_drop_12": 0.0166,
+      "tilt_r1_drop_12": 1.5,
+      "stretch_sensitivity_ratio_vs_b3p": 4.62
+    },
+    "voldec_v4_full": {
+      "stretch_sim": [
+        0.8645,
+        0.8748,
+        0.8792,
+        0.877,
+        0.8771
+      ],
+      "stretch_r1": [
+        84.17,
+        83.33,
+        85.67,
+        84.67,
+        85.0
+      ],
+      "stretch_sim_drop_m20": 0.0147,
+      "stretch_sim_drop_p20": 0.0021,
+      "stretch_r1_drop_m20": 1.5,
+      "tilt_sim": [
+        0.8792,
+        0.8754,
+        0.8724,
+        0.8685
+      ],
+      "tilt_r1": [
+        85.67,
+        85.0,
+        84.17,
+        82.33
+      ],
+      "tilt_sim_drop_12": 0.0107,
+      "tilt_r1_drop_12": 3.34,
+      "stretch_sensitivity_ratio_vs_b3p": 11.31
+    }
+  }
+}

@@ -164,13 +164,17 @@ def apply_anisotropic_stretch(img: Image.Image, factor: float) -> Image.Image:
 
 def apply_controlled_homography_jitter(
     img: Image.Image,
-    max_warp: float = 0.075,
+    max_warp: float = 0.12,
     max_rot_deg: float = 6.0,
     rng: np.random.Generator | None = None,
 ) -> Image.Image:
     """Apply controlled perspective/homography tilt + mild rotation to simulate real
-    overhead, low-angle, and oblique shelf views while keeping physical bottle/cap/body
-    proportions intact (breaking raw 2D axis-aligned bbox shortcuts).
+    overhead, low-angle, and oblique shelf views (0% to max_warp) while keeping physical
+    bottle/cap/body proportions intact (breaking raw 2D axis-aligned bbox shortcuts).
+
+    50% chance: top-down trapezoid warp sampled uniformly in [0.0, max_warp]
+                (matches diagnostic apply_perspective_tilt spectrum 0%..12%).
+    50% chance: general 4-corner oblique perspective warp up to 0.75 * max_warp.
     """
     if rng is None:
         rng = np.random.default_rng()
@@ -184,19 +188,47 @@ def apply_controlled_homography_jitter(
     M_rot = cv2.getRotationMatrix2D((w * 0.5, h * 0.5), angle, 1.0)
     arr = cv2.warpAffine(arr, M_rot, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
 
-    # Random trapezoidal/perspective corner warp
-    dw = max_warp * w
-    dh = max_warp * h
     src = np.array([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]], dtype=np.float32)
-    dst = src + np.array(
-        [
-            [rng.uniform(0.0, dw), rng.uniform(0.0, dh)],
-            [rng.uniform(-dw, 0.0), rng.uniform(0.0, dh)],
-            [rng.uniform(-dw, 0.0), rng.uniform(-dh, 0.0)],
-            [rng.uniform(0.0, dw), rng.uniform(-dh, 0.0)],
-        ],
-        dtype=np.float32,
-    )
+    if float(rng.random()) < 0.5:
+        # Top-down / bottom-up trapezoid tilt covering [0, max_warp]
+        tilt = float(rng.uniform(0.0, max_warp))
+        dw = tilt * w
+        dh = 0.45 * tilt * h
+        if float(rng.random()) < 0.5:
+            # Top edge narrowed (overhead view)
+            dst = np.array(
+                [
+                    [dw, 0.0],
+                    [w - 1 - dw, dh],
+                    [w - 1, h - 1],
+                    [0.0, h - 1 - dh],
+                ],
+                dtype=np.float32,
+            )
+        else:
+            # Symmetric top/bottom tilt variation
+            dst = np.array(
+                [
+                    [dw, dh],
+                    [w - 1 - dw, 0.0],
+                    [w - 1, h - 1 - dh],
+                    [0.0, h - 1],
+                ],
+                dtype=np.float32,
+            )
+    else:
+        # General 4-corner oblique perspective warp up to 0.75 * max_warp
+        dw = 0.75 * max_warp * w
+        dh = 0.75 * max_warp * h
+        dst = src + np.array(
+            [
+                [rng.uniform(0.0, dw), rng.uniform(0.0, dh)],
+                [rng.uniform(-dw, 0.0), rng.uniform(0.0, dh)],
+                [rng.uniform(-dw, 0.0), rng.uniform(-dh, 0.0)],
+                [rng.uniform(0.0, dw), rng.uniform(-dh, 0.0)],
+            ],
+            dtype=np.float32,
+        )
     H = cv2.getPerspectiveTransform(src, dst)
     warped = cv2.warpPerspective(arr, H, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
     return Image.fromarray(warped)

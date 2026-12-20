@@ -1,0 +1,114 @@
+{
+  "checkpoint_audit": {
+    "ckpt_file": "results/1k/checkpoints/voldec_v4_full/best.pt",
+    "ckpt_size_mb": 16.92,
+    "trainable_params": 4428024,
+    "trainable_M": 4.428,
+    "siglip2_keys": 0,
+    "jepa_keys": 0,
+    "zero_text_latency_verified": true
+  },
+  "hnsw_params": {
+    "dim": 768,
+    "M": 16,
+    "efConstruction": 200,
+    "efSearch": 64,
+    "n_gallery": 1000
+  },
+  "hnsw_stage1_recall_at_50_pct": 99.98,
+  "reranker_cfg": {
+    "w1": 0.15,
+    "w2": 0.85,
+    "tau": 0.06,
+    "beta": 0.06,
+    "lam_scale": 0.0,
+    "top_k": 50,
+    "dev_acc": 95.47
+  },
+  "benchmarks": {
+    "k30_cpu_fp32": {
+      "stage1_hnsw": {
+        "p50_ms": 0.069,
+        "p95_ms": 0.086,
+        "p99_ms": 0.092,
+        "mean_ms": 0.07
+      },
+      "stage2_gated_rerank": {
+        "p50_ms": 2.449,
+        "p95_ms": 3.021,
+        "p99_ms": 3.563,
+        "mean_ms": 2.571
+      },
+      "total": {
+        "p50_ms": 2.518,
+        "p95_ms": 3.098,
+        "p99_ms": 3.646,
+        "mean_ms": 2.641
+      },
+      "mean_eta": 0.434
+    },
+    "k30_gpu_fp16": {
+      "stage1_hnsw": {
+        "p50_ms": 0.074,
+        "p95_ms": 0.085,
+        "p99_ms": 0.09,
+        "mean_ms": 0.075
+      },
+      "stage2_gated_rerank": {
+        "p50_ms": 0.449,
+        "p95_ms": 0.529,
+        "p99_ms": 0.554,
+        "mean_ms": 0.45
+      },
+      "total": {
+        "p50_ms": 0.524,
+        "p95_ms": 0.608,
+        "p99_ms": 0.641,
+        "mean_ms": 0.525
+      },
+      "mean_eta": 0.434
+    },
+    "k50_cpu_fp32": {
+      "stage1_hnsw": {
+        "p50_ms": 0.086,
+        "p95_ms": 0.104,
+        "p99_ms": 0.111,
+        "mean_ms": 0.086
+      },
+      "stage2_gated_rerank": {
+        "p50_ms": 4.789,
+        "p95_ms": 6.048,
+        "p99_ms": 6.644,
+        "mean_ms": 4.847
+      },
+      "total": {
+        "p50_ms": 4.876,
+        "p95_ms": 6.132,
+        "p99_ms": 6.735,
+        "mean_ms": 4.934
+      },
+      "mean_eta": 0.434
+    },
+    "k50_gpu_fp16": {
+      "stage1_hnsw": {
+        "p50_ms": 0.074,
+        "p95_ms": 0.085,
+        "p99_ms": 0.093,
+        "mean_ms": 0.075
+      },
+      "stage2_gated_rerank": {
+        "p50_ms": 0.4,
+        "p95_ms": 0.504,
+        "p99_ms": 0.549,
+        "mean_ms": 0.405
+      },
+      "total": {
+        "p50_ms": 0.475,
+        "p95_ms": 0.584,
+        "p99_ms": 0.628,
+        "mean_ms": 0.479
+      },
+      "mean_eta": 0.434
+    }
+  }
+}

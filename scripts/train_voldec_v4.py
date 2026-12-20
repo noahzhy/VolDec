@@ -1,0 +1,587 @@
+"""Train & Evaluate VolDec-V4 (2D AR-RoPE + Fourier-AR + SigLIP2 Text Aux + Latent JEPA).
+
+Deployment guarantee:
+  SigLIP 2 text encoder & JEPA predictor are mounted ONLY during training and are
+  100% excluded from saved best.pt checkpoints -> ZERO text/JEPA latency at inference.
+
+Supports:
+  --scenario seen      : Full train_crops (~20/SKU) vs all val_crops (8,559 queries)
+  --scenario oneshot   : 1 real train crop/SKU (+ 1 catalog + optional capped Diffusion)
+  --scenario unseen40  : Holds out 20 Volume + 20 Flavor clusters completely from training
+"""
+
+import argparse
+from collections import defaultdict
+import csv
+import json
+from pathlib import Path
+import random
+import sys
+import time
+
+import numpy as np
+from PIL import Image
+import torch
+from torch.utils.data import DataLoader, Dataset
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from voldec.data.sampler import TwinClusterBatchSampler
+from voldec.data.transforms import (
+    apply_controlled_homography_jitter,
+    letterbox_with_meta,
+    make_normalize,
+    make_series_train_aug,
+    make_vol_photometric_aug,
+)
+from voldec.eval.metrics import compute_retrieval_metrics, print_metrics_summary, save_metrics
+from voldec.models.jepa_aux import LatentJEPAPredictor, sample_jepa_block_mask
+from voldec.models.siglip2_aux import SigLIP2TextAuxiliary, build_sku_text_prompt
+from voldec.models.voldec_net import decorrelation_loss, maxsim_score_matrix, patch_detail_infonce, supcon_loss
+from voldec.models.voldec_v4 import VolDecNetV4
+from voldec.rerank.gated_reranker import ScalePrior, gated_rerank_v4, tune_reranker_params_v4
+
+
+def set_seed(seed: int):
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+
+
+class VolDecV4Dataset(Dataset):
+    def __init__(
+        self,
+        records: list,
+        size: int = 384,
+        patch_size: int = 16,
+        is_train: bool = True,
+        letterbox_fill: tuple = (128, 128, 128),
+        homog_max_warp: float = 0.12,
+        homog_max_rot: float = 6.0,
+        homog_prob: float = 0.75,
+        geo_meta_jitter: float = 0.025,
+        sku_to_idx: dict | None = None,
+        cluster_to_idx: dict | None = None,
+        route_to_idx: dict | None = None,
+    ):
+        self.records = records
+        self.size = size
+        self.patch_size = patch_size
+        self.is_train = is_train
+        self.letterbox_fill = letterbox_fill
+        self.homog_max_warp = homog_max_warp
+        self.homog_max_rot = homog_max_rot
+        self.homog_prob = homog_prob
+        self.geo_meta_jitter = geo_meta_jitter
+        self.sku_to_idx = sku_to_idx or {}
+        self.cluster_to_idx = cluster_to_idx or {}
+        self.route_to_idx = route_to_idx or {}
+
+        self.norm = make_normalize()
+        self.series_aug = make_series_train_aug(size) if is_train else None
+        self.photo_aug = make_vol_photometric_aug() if is_train else None
+
+    def __len__(self):
+        return len(self.records)
+
+    def __getitem__(self, idx):
+        r = self.records[idx]
+        img = Image.open(r["path"]).convert("RGB")
+        is_cat = bool(r.get("is_catalog", False))
+
+        # 1. z_series input (square Resize)
+        x_ser = self.series_aug(img) if self.is_train else self.norm(img.resize((self.size, self.size), Image.BICUBIC))
+
+        # 2. z_detail input (strict crisp Letterbox with neutral gray fill)
+        img_det = self.photo_aug(img) if (self.is_train and self.photo_aug is not None) else img
+        canvas_det, geo_meta, patch_mask = letterbox_with_meta(
+            img_det, size=self.size, fill=self.letterbox_fill, patch_size=self.patch_size, tight_white=is_cat
+        )
+        x_det = self.norm(canvas_det)
+
+        # 3. z_vol input: Homography Jitter (0%..12% tilt + oblique warp) during training
+        if self.is_train and self.homog_max_warp > 0.0 and random.random() < self.homog_prob:
+            img_v = apply_controlled_homography_jitter(
+                img, max_warp=self.homog_max_warp, max_rot_deg=self.homog_max_rot
+            )
+            if self.photo_aug is not None:
+                img_v = self.photo_aug(img_v)
+            canvas_vol, _, _ = letterbox_with_meta(
+                img_v, size=self.size, fill=self.letterbox_fill, patch_size=self.patch_size, tight_white=is_cat
+            )
+            x_vol = self.norm(canvas_vol)
+            has_sep = True
+        else:
+            x_vol = x_det
+            has_sep = False
+
+        # Mild synthetic jitter on training geo_meta[0] so the 224-d AR-RoPE visual trunk stays sharp
+        if self.is_train and self.geo_meta_jitter > 0.0:
+            gm = geo_meta.copy()
+            gm[0] = float(np.clip(gm[0] + random.uniform(-self.geo_meta_jitter, self.geo_meta_jitter), -2.5, 2.5))
+        else:
+            gm = geo_meta
+
+        out = {
+            "x_series": x_ser,
+            "x_vol": x_vol,
+            "x_detail": x_det if has_sep else x_vol,
+            "geo_meta": torch.from_numpy(gm),
+            "patch_mask": torch.from_numpy(patch_mask),
+        }
+        if self.sku_to_idx:
+            out["sku_label"] = self.sku_to_idx[r["sku_id"]]
+            out["cluster_label"] = self.cluster_to_idx[r["cluster_id"]]
+            out["route_label"] = self.route_to_idx[r["routing_type"]]
+        return out
+
+
+@torch.inference_mode()
+def extract_features_v4(
+    model: VolDecNetV4,
+    records: list,
+    device,
+    size: int = 384,
+    patch_size: int = 16,
+    letterbox_fill: tuple = (128, 128, 128),
+    batch_size: int = 32,
+):
+    ds = VolDecV4Dataset(records, size=size, patch_size=patch_size, is_train=False, letterbox_fill=letterbox_fill)
+    dl = DataLoader(ds, batch_size=batch_size, shuffle=False, num_workers=6, pin_memory=True)
+    zs, zv, zd, dm = [], [], [], []
+    amp = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+    for batch in dl:
+        xs = batch["x_series"].to(device, non_blocking=True)
+        xv = batch["x_vol"].to(device, non_blocking=True)
+        gm = batch["geo_meta"].to(device, non_blocking=True)
+        pm = batch["patch_mask"].to(device, non_blocking=True)
+        with torch.amp.autocast("cuda", dtype=amp):
+            out = model(xs, xv, pm, gm, x_detail=None)
+        zs.append(out["z_series"].float().cpu().numpy())
+        zv.append(out["z_vol"].float().cpu().numpy())
+        zd.append(out["z_detail"].float().cpu().numpy())
+        dm.append(out["det_mask"].float().cpu().numpy())
+    return {
+        "z_series": np.concatenate(zs, axis=0),
+        "z_vol": np.concatenate(zv, axis=0),
+        "z_detail": np.concatenate(zd, axis=0),
+        "det_mask": np.concatenate(dm, axis=0),
+    }
+
+
+def compute_maxsim_chunked(q_det, q_mask, g_det, g_mask, device, chunk=128):
+    g_d = torch.from_numpy(g_det).to(device, dtype=torch.float16)
+    g_m = torch.from_numpy(g_mask).to(device, dtype=torch.float16)
+    Ng = g_d.shape[0]
+    g_invalid = (g_m <= 0.5).unsqueeze(0).unsqueeze(2)
+    outs = []
+    with torch.inference_mode():
+        for i in range(0, len(q_det), chunk):
+            qd = torch.from_numpy(q_det[i : i + chunk]).to(device, dtype=torch.float16)
+            qm = torch.from_numpy(q_mask[i : i + chunk]).to(device, dtype=torch.float16)
+            denom = qm.sum(dim=-1, keepdim=True).clamp(min=1.0)
+            row_parts = []
+            for j in range(0, Ng, 250):
+                gc = g_d[j : j + 250]
+                gi = g_invalid[:, j : j + 250]
+                sim = torch.einsum("qpd,gkd->qgpk", qd, gc)
+                sim = sim.masked_fill(gi, -1e4)
+                mx = sim.max(dim=-1).values
+                sc = (mx * qm.unsqueeze(1)).sum(dim=-1) / denom
+                row_parts.append(sc.float().cpu().numpy())
+            outs.append(np.concatenate(row_parts, axis=1))
+    return np.concatenate(outs, axis=0)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--root", type=Path, default=Path("/datadrive/haoyu/VolDec"))
+    ap.add_argument("--run-name", required=True)
+    ap.add_argument("--scenario", choices=["seen", "oneshot", "unseen40"], default="seen")
+    ap.add_argument("--backbone", default="/datadrive/haoyu/VolDec/models/Cat2Real-DINOv3-384")
+    ap.add_argument("--siglip-dir", default="/datadrive/haoyu/VolDec/models/siglip2-base-patch16-224")
+    ap.add_argument("--device", default="cuda:0")
+    ap.add_argument("--size", type=int, default=384)
+    ap.add_argument("--lora-last-n", type=int, default=6)
+    ap.add_argument("--lora-rank", type=int, default=16)
+    ap.add_argument("--epochs", type=int, default=16)
+    ap.add_argument("--batches-per-epoch", type=int, default=100)
+    ap.add_argument("--clusters-per-batch", type=int, default=12)
+    ap.add_argument("--skus-per-cluster", type=int, default=3)
+    ap.add_argument("--views-per-sku", type=int, default=2)
+    ap.add_argument("--lr-head", type=float, default=4e-4)
+    ap.add_argument("--lr-lora", type=float, default=2e-4)
+    ap.add_argument("--lambda-siglip", type=float, default=0.4)
+    ap.add_argument("--lambda-jepa", type=float, default=0.5)
+    ap.add_argument("--lambda-vol", type=float, default=1.0)
+    ap.add_argument("--lambda-detail", type=float, default=1.0)
+    ap.add_argument("--beta-decorr", type=float, default=0.25)
+    ap.add_argument("--ar-alpha", type=float, default=0.08)
+    ap.add_argument("--homog-max-warp", type=float, default=0.12)
+    ap.add_argument("--letterbox-fill", type=int, default=128)
+    ap.add_argument("--diff-dir", type=Path, default=None)
+    ap.add_argument("--diff-max-per-sku", type=int, default=2)
+    ap.add_argument("--top-k", type=int, default=50)
+    ap.add_argument("--save-feats", action="store_true")
+    ap.add_argument("--seed", type=int, default=42)
+    args = ap.parse_args()
+
+    set_seed(args.seed)
+    device = torch.device(args.device if torch.cuda.is_available() else "cpu")
+    fill_rgb = (args.letterbox_fill, args.letterbox_fill, args.letterbox_fill)
+    data_dir = args.root / "data" / "mvp1000"
+    out_root = args.root / "results" / "1k"
+    ckpt_dir = out_root / "checkpoints" / args.run_name
+    metrics_dir = out_root / "metrics" / "v4" / ("stress" if args.scenario != "seen" else "")
+    ckpt_dir.mkdir(parents=True, exist_ok=True)
+    metrics_dir.mkdir(parents=True, exist_ok=True)
+
+    with open(data_dir / "skus.csv", encoding="utf-8") as f:
+        skus = list(csv.DictReader(f))
+    with open(data_dir / "train_crops.csv", encoding="utf-8") as f:
+        tr_crops = list(csv.DictReader(f))
+    with open(data_dir / "val_crops.csv", encoding="utf-8") as f:
+        va_crops = list(csv.DictReader(f))
+    sku_meta = {
+        s["sku_id"]: {
+            "slice": s["slice"], "cluster_id": s["cluster_id"],
+            "routing_type": s["routing_type"], "sku_name": s["sku_name"],
+        }
+        for s in skus
+    }
+
+    unseen_set = set()
+    if args.scenario == "unseen40":
+        with open(data_dir / "unseen_40_clusters.json") as f:
+            unseen_set = set(json.load(f)["unseen_clusters"])
+
+    by_sku_tr = defaultdict(list)
+    for r in tr_crops:
+        by_sku_tr[r["product_id"]].append(r)
+
+    rng = random.Random(args.seed)
+    fit_records, dev_records = [], []
+    scale_sids, scale_diags = [], []
+    train_sku_ids = []
+
+    for s in skus:
+        sid, cid, rt = s["sku_id"], s["cluster_id"], s["routing_type"]
+        if args.scenario == "unseen40" and cid in unseen_set:
+            continue
+        train_sku_ids.append(sid)
+        cats = sorted((data_dir / "catalog" / sid).glob("cat_*.jpg"))
+        for cp in cats[: (1 if args.scenario == "oneshot" else 2)]:
+            fit_records.append({"path": str(cp), "sku_id": sid, "cluster_id": cid, "routing_type": rt, "is_catalog": True})
+
+        crops = list(by_sku_tr[sid])
+        rng.shuffle(crops)
+        if args.scenario == "oneshot":
+            fit_slice = crops[:1]
+            dev_slice = []
+        else:
+            n_dev = max(1, int(0.15 * len(crops))) if args.scenario == "seen" else 0
+            dev_slice = crops[:n_dev]
+            fit_slice = crops[n_dev:]
+
+        for r in fit_slice:
+            bd = float(r["bbox_diag"]) if r.get("bbox_diag") else 0.0
+            fit_records.append({"path": r["local_path"], "sku_id": sid, "cluster_id": cid, "routing_type": rt, "is_catalog": False, "bbox_diag": bd})
+            scale_sids.append(sid)
+            scale_diags.append(bd)
+        for r in dev_slice:
+            bd = float(r["bbox_diag"]) if r.get("bbox_diag") else 0.0
+            dev_records.append({"path": r["local_path"], "sku_id": sid, "cluster_id": cid, "routing_type": rt, "is_catalog": False, "bbox_diag": bd})
+
+        if args.diff_dir is not None and args.diff_max_per_sku > 0:
+            dimgs = sorted((args.diff_dir / sid).glob("*.jpg"))
+            for dp in dimgs[: args.diff_max_per_sku]:
+                fit_records.append({"path": str(dp), "sku_id": sid, "cluster_id": cid, "routing_type": rt, "is_catalog": False, "is_synth": True})
+
+    gallery_records = [
+        {"path": s["primary_catalog_path"], "sku_id": s["sku_id"], "cluster_id": s["cluster_id"], "routing_type": s["routing_type"], "is_catalog": True}
+        for s in skus
+    ]
+    eval_va = [r for r in va_crops if (args.scenario != "unseen40" or sku_meta[r["product_id"]]["cluster_id"] in unseen_set)]
+    val_records = [
+        {
+            "path": r["local_path"], "sku_id": r["product_id"], "cluster_id": r["cluster_id"],
+            "routing_type": sku_meta[r["product_id"]]["routing_type"], "is_catalog": False,
+            "bbox_diag": float(r["bbox_diag"]) if r.get("bbox_diag") else 0.0,
+        }
+        for r in eval_va
+    ]
+
+    sorted_train_skus = sorted(set(train_sku_ids))
+    sku_to_idx = {s: i for i, s in enumerate(sorted_train_skus)}
+    cluster_to_idx = {c: i for i, c in enumerate(sorted({sku_meta[s]["cluster_id"] for s in sorted_train_skus}))}
+    route_names = ["easy", "flavor", "type_ar", "type_microtext"]
+    route_to_idx = {r: i for i, r in enumerate(route_names)}
+
+    print(
+        f"[{args.run_name}] V4 scenario={args.scenario} λ_siglip={args.lambda_siglip} λ_jepa={args.lambda_jepa} "
+        f"ar_alpha={args.ar_alpha} homog={args.homog_max_warp} fill={args.letterbox_fill} "
+        f"diff={args.diff_dir.name if args.diff_dir else 'None'}(max={args.diff_max_per_sku}) "
+        f"fit={len(fit_records)} dev={len(dev_records)} val={len(val_records)} device={device}",
+        flush=True,
+    )
+
+    model = VolDecNetV4(
+        backbone_name=args.backbone,
+        lora_last_n=args.lora_last_n,
+        lora_rank=args.lora_rank,
+        ar_alpha=args.ar_alpha,
+        use_ar_meta=True,
+    ).to(device)
+    n_train_enc = sum(p.numel() for p in model.parameters() if p.requires_grad)
+    print(f"[{args.run_name}] Inference encoder trainable params: {n_train_enc/1e6:.3f}M (0 text / 0 JEPA params)", flush=True)
+
+    # Training-only auxiliary modules (NEVER saved into inference best.pt!)
+    siglip_aux = None
+    if args.lambda_siglip > 0.0:
+        sku_prompts = [build_sku_text_prompt(sku_meta[s]["sku_name"]) for s in sorted_train_skus]
+        print(f"[{args.run_name}] Encoding {len(sku_prompts)} SKU prompts via SigLIP 2 (sample: '{sku_prompts[0][:80]}')...", flush=True)
+        siglip_aux = SigLIP2TextAuxiliary(
+            model_dir=args.siglip_dir,
+            sku_prompts=sku_prompts,
+            device=device,
+            series_dim=model.series_dim,
+            vol_dim=model.vol_dim,
+            detail_dim=model.detail_dim,
+            twin_weight=3.0,
+        ).to(device)
+
+    jepa_aux = None
+    if args.lambda_jepa > 0.0:
+        jepa_aux = LatentJEPAPredictor(
+            in_dim=model.hidden_dim,
+            pred_dim=384,
+            depth=2,
+            heads=6,
+            grid=args.size // model.patch_size,
+            ema_decay=0.996,
+        ).to(device)
+
+    ds = VolDecV4Dataset(
+        fit_records, size=args.size, patch_size=model.patch_size, is_train=True,
+        letterbox_fill=fill_rgb, homog_max_warp=args.homog_max_warp,
+        sku_to_idx=sku_to_idx, cluster_to_idx=cluster_to_idx, route_to_idx=route_to_idx,
+    )
+    sampler = TwinClusterBatchSampler(
+        [r["sku_id"] for r in fit_records],
+        [r["cluster_id"] for r in fit_records],
+        clusters_per_batch=args.clusters_per_batch,
+        skus_per_cluster=args.skus_per_cluster,
+        views_per_sku=args.views_per_sku,
+        batches_per_epoch=args.batches_per_epoch,
+        seed=args.seed,
+    )
+    dl = DataLoader(ds, batch_sampler=sampler, num_workers=6, pin_memory=True)
+
+    lora_params = [p for n, p in model.named_parameters() if p.requires_grad and n.startswith("backbone.")]
+    head_params = [p for n, p in model.named_parameters() if p.requires_grad and not n.startswith("backbone.")]
+    aux_params = []
+    if siglip_aux is not None:
+        aux_params.extend([p for p in siglip_aux.parameters() if p.requires_grad])
+    if jepa_aux is not None:
+        aux_params.extend([p for p in jepa_aux.parameters() if p.requires_grad])
+
+    param_groups = [
+        {"params": lora_params, "lr": args.lr_lora, "weight_decay": 1e-4},
+        {"params": head_params, "lr": args.lr_head, "weight_decay": 1e-4},
+    ]
+    if aux_params:
+        param_groups.append({"params": aux_params, "lr": args.lr_head, "weight_decay": 1e-4})
+
+    opt = torch.optim.AdamW(param_groups)
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.epochs * args.batches_per_epoch)
+    amp = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+    rt_micro = route_to_idx["type_microtext"]
+    rt_flav = route_to_idx["flavor"]
+    all_grad_params = lora_params + head_params + aux_params
+
+    t0 = time.time()
+    history = []
+    for ep in range(1, args.epochs + 1):
+        model.train()
+        if siglip_aux is not None:
+            siglip_aux.train()
+        if jepa_aux is not None:
+            jepa_aux.train()
+        sampler.set_epoch(ep)
+        ep_l = defaultdict(list)
+
+        for batch in dl:
+            xs = batch["x_series"].to(device, non_blocking=True)
+            xv = batch["x_vol"].to(device, non_blocking=True)
+            xd = batch["x_detail"].to(device, non_blocking=True)
+            gm = batch["geo_meta"].to(device, non_blocking=True)
+            pm = batch["patch_mask"].to(device, non_blocking=True)
+            ys = batch["sku_label"].to(device, non_blocking=True)
+            yc = batch["cluster_label"].to(device, non_blocking=True)
+            yr = batch["route_label"].to(device, non_blocking=True)
+
+            opt.zero_grad(set_to_none=True)
+            with torch.amp.autocast("cuda", dtype=amp):
+                out = model(xs, xv, pm, gm, x_detail=xd, return_raw_patches=(jepa_aux is not None))
+                l_ser = supcon_loss(out["z_series"], yc, temperature=0.10)
+
+                same_c = yc.unsqueeze(0) == yc.unsqueeze(1)
+                diff_s = ys.unsqueeze(0) != ys.unsqueeze(1)
+                is_p = (yr == rt_micro) | (yr == rt_flav)
+                pmask = same_c & diff_s & (is_p.unsqueeze(0) & is_p.unsqueeze(1))
+                l_vol = supcon_loss(out["z_vol"], ys, temperature=0.08, ignore_pair_mask=pmask)
+                l_dec = decorrelation_loss(out["z_series"], out["z_vol"])
+
+                dsim = maxsim_score_matrix(out["z_detail"], out["det_mask"], out["z_detail"], out["det_mask"])
+                l_det = patch_detail_infonce(dsim, ys, temperature=0.07)
+
+                loss = l_ser + args.lambda_vol * l_vol + args.beta_decorr * l_dec + args.lambda_detail * l_det
+
+                if siglip_aux is not None:
+                    l_sig = siglip_aux(out["z_series"], out["z_vol"], out["z_detail"], out["det_mask"], ys, yc)
+                    loss = loss + args.lambda_siglip * l_sig
+                    ep_l["siglip"].append(float(l_sig.item()))
+
+                if jepa_aux is not None:
+                    jmask = sample_jepa_block_mask(xd, pm, patch_size=model.patch_size, ratio_min=0.40, ratio_max=0.50)
+                    _, ctx_pt = model.extract_tokens(xd, bool_masked_pos=jmask)
+                    l_jepa = jepa_aux(ctx_pt, out["raw_patches"], jmask, pm)
+                    loss = loss + args.lambda_jepa * l_jepa
+                    ep_l["jepa"].append(float(l_jepa.item()))
+
+                ep_l["ser"].append(float(l_ser.item()))
+                ep_l["vol"].append(float(l_vol.item()))
+                ep_l["dec"].append(float(l_dec.item()))
+                ep_l["det"].append(float(l_det.item()))
+                ep_l["total"].append(float(loss.item()))
+
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(all_grad_params, 2.0)
+            opt.step()
+            if jepa_aux is not None:
+                jepa_aux.update_ema()
+            sched.step()
+
+        if ep in (1, 4, 8, 12, args.epochs) or ep == args.epochs:
+            sig_s = f", sig={np.mean(ep_l['siglip']):.3f}" if "siglip" in ep_l else ""
+            jepa_s = f", jepa={np.mean(ep_l['jepa']):.3f}" if "jepa" in ep_l else ""
+            print(
+                f"[{args.run_name}] Ep {ep:02d}/{args.epochs} ({time.time()-t0:.0f}s) | "
+                f"loss={np.mean(ep_l['total']):.4f} (ser={np.mean(ep_l['ser']):.3f}, "
+                f"vol={np.mean(ep_l['vol']):.3f}, dec={np.mean(ep_l['dec']):.3f}, "
+                f"det={np.mean(ep_l['det']):.3f}{sig_s}{jepa_s})",
+                flush=True,
+            )
+        history.append({"epoch": ep, **{k: round(float(np.mean(v)), 5) for k, v in ep_l.items()}})
+
+    # Unload training-only modules BEFORE saving / evaluating -> ZERO text/JEPA latency!
+    del siglip_aux, jepa_aux
+    torch.cuda.empty_cache()
+
+    enc_state = model.trainable_state_dict()
+    forbidden = [k for k in enc_state if any(t in k.lower() for t in ("siglip", "jepa", "text", "predictor"))]
+    assert len(forbidden) == 0, f"Auxiliary keys leaked into inference checkpoint: {forbidden}"
+
+    torch.save({
+        "trainable": enc_state,
+        "arch": "voldec_v4",
+        "args": {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
+        "history": history,
+    }, ckpt_dir / "best.pt")
+
+    # Pure-vision inference evaluation
+    model.eval()
+    print(f"[{args.run_name}] Pure-vision eval on {len(gallery_records)} gallery + {len(val_records)} val...", flush=True)
+    g_ids = [r["sku_id"] for r in gallery_records]
+    q_ids = [r["sku_id"] for r in val_records]
+    gf = extract_features_v4(model, gallery_records, device, args.size, model.patch_size, fill_rgb)
+    vf = extract_features_v4(model, val_records, device, args.size, model.patch_size, fill_rgb)
+
+    vs_sim = vf["z_series"] @ gf["z_series"].T
+    vv_sim = vf["z_vol"] @ gf["z_vol"].T
+    vd_sim = compute_maxsim_chunked(vf["z_detail"], vf["det_mask"], gf["z_detail"], gf["det_mask"], device)
+
+    m_s1 = compute_retrieval_metrics(vs_sim, q_ids, g_ids, sku_meta)
+    m_vol = compute_retrieval_metrics(vv_sim, q_ids, g_ids, sku_meta)
+    m_det = compute_retrieval_metrics(vd_sim, q_ids, g_ids, sku_meta)
+    print_metrics_summary(f"{args.run_name} [Stage 1 z_series 768-d]", m_s1)
+    print_metrics_summary(f"{args.run_name} [z_vol 256-d only]", m_vol)
+    print_metrics_summary(f"{args.run_name} [z_detail 64x128 MaxSim only]", m_det)
+
+    # Tune V4 collision-gate ONLY on train-dev (seen); canonical weights otherwise
+    if args.scenario == "seen" and len(dev_records) > 0:
+        df_ = extract_features_v4(model, dev_records, device, args.size, model.patch_size, fill_rgb)
+        ds_sim = df_["z_series"] @ gf["z_series"].T
+        dv_sim = df_["z_vol"] @ gf["z_vol"].T
+        dd_sim = compute_maxsim_chunked(df_["z_detail"], df_["det_mask"], gf["z_detail"], gf["det_mask"], device)
+        d_ids = [r["sku_id"] for r in dev_records]
+        cfg = tune_reranker_params_v4(ds_sim, dv_sim, dd_sim, d_ids, g_ids, top_k=args.top_k, use_scale=False)
+    else:
+        cfg = {"w1": 0.45, "w2": 0.55, "tau": 0.12, "beta": 0.04, "lam_scale": 0.0, "top_k": args.top_k}
+
+    fin_pure, etas = gated_rerank_v4(
+        vs_sim, vv_sim, vd_sim, top_k=cfg["top_k"],
+        w1=cfg["w1"], w2=cfg["w2"], tau=cfg["tau"], beta=cfg["beta"],
+    )
+    m_pure = compute_retrieval_metrics(fin_pure, q_ids, g_ids, sku_meta)
+    print_metrics_summary(f"{args.run_name} [V4 Gated Pure Visual K={cfg['top_k']}]", m_pure)
+    print(f"  v4 reranker cfg={cfg} | mean_eta={float(etas.mean()):.3f}", flush=True)
+
+    extra = {
+        "arch": "voldec_v4",
+        "train_sec": round(time.time() - t0, 1),
+        "trainable_M": round(n_train_enc / 1e6, 3),
+        "zero_aux_at_inference": True,
+        "lambda_siglip": args.lambda_siglip,
+        "lambda_jepa": args.lambda_jepa,
+        "ar_alpha": args.ar_alpha,
+        "homog_max_warp": args.homog_max_warp,
+        "letterbox_fill": args.letterbox_fill,
+        "diff_max_per_sku": args.diff_max_per_sku if args.diff_dir else 0,
+        "stage1_only": m_s1,
+        "vol_only": m_vol,
+        "detail_only": m_det,
+        "reranker_cfg": cfg,
+        "mean_eta": round(float(etas.mean()), 4),
+        "history": history,
+    }
+
+    if args.scenario == "seen" and len(dev_records) > 0:
+        sp = ScalePrior().fit(scale_sids, scale_diags)
+        d_sc = sp.score_matrix([r["bbox_diag"] for r in dev_records], g_ids)
+        v_sc = sp.score_matrix([r["bbox_diag"] for r in val_records], g_ids)
+        cfg_sc = tune_reranker_params_v4(ds_sim, dv_sim, dd_sim, d_ids, g_ids, top_k=args.top_k, s_scale=d_sc, use_scale=True)
+        fin_sc, _ = gated_rerank_v4(
+            vs_sim, vv_sim, vd_sim, top_k=cfg_sc["top_k"],
+            w1=cfg_sc["w1"], w2=cfg_sc["w2"], tau=cfg_sc["tau"], beta=cfg_sc["beta"],
+            s_scale=v_sc, lam_scale=cfg_sc["lam_scale"],
+        )
+        m_sc = compute_retrieval_metrics(fin_sc, q_ids, g_ids, sku_meta)
+        print_metrics_summary(f"{args.run_name} [V4 Gated + Scale Prior]", m_sc)
+        extra["with_scale_prior"] = m_sc
+        extra["reranker_scale_cfg"] = cfg_sc
+        save_metrics(m_sc, metrics_dir / f"{args.run_name}_plus_scale.json", extra={"reranker_scale_cfg": cfg_sc})
+
+    save_metrics(m_pure, metrics_dir / f"{args.run_name}.json", extra=extra)
+    if args.save_feats:
+        np.savez_compressed(
+            ckpt_dir / "gallery_feats.npz",
+            g_ids=np.array(g_ids),
+            z_series=gf["z_series"].astype(np.float32),
+            z_vol=gf["z_vol"].astype(np.float32),
+            z_detail=gf["z_detail"].astype(np.float16),
+            det_mask=gf["det_mask"].astype(np.float16),
+        )
+        np.savez_compressed(
+            ckpt_dir / "val_feats.npz",
+            q_ids=np.array(q_ids),
+            pred=np.array(g_ids)[np.argmax(fin_pure, axis=1)],
+            z_series=vf["z_series"].astype(np.float32),
+            z_vol=vf["z_vol"].astype(np.float32),
+            z_detail=vf["z_detail"].astype(np.float16),
+            det_mask=vf["det_mask"].astype(np.float16),
+        )
+
+
+if __name__ == "__main__":
+    main()
