@@ -1,0 +1,99 @@
+{
+  "tilt_factors": [
+    0.0,
+    0.04,
+    0.08,
+    0.12
+  ],
+  "n_queries": 600,
+  "primary_model": "voldec_v4_jepa",
+  "models": {
+    "b3p_forced_resize": {
+      "tilt_sim": [
+        0.8325,
+        0.8245,
+        0.8165,
+        0.8043
+      ],
+      "tilt_r1": [
+        86.67,
+        85.33,
+        83.83,
+        82.5
+      ],
+      "tilt_sim_drop_12": 0.0282,
+      "tilt_r1_drop_12": 4.17,
+      "sim_drop_reduction_vs_b3p_pct": 0.0,
+      "r1_drop_reduction_vs_b3p_pct": 0.0,
+      "r1_drop_reduction_vs_v2_pct": 24.2,
+      "sim_drop_reduction_vs_v2_pct": -14.6
+    },
+    "voldec_v2_nocd_diff": {
+      "tilt_sim": [
+        0.8621,
+        0.8552,
+        0.8461,
+        0.8375
+      ],
+      "tilt_r1": [
+        86.0,
+        85.5,
+        83.83,
+        80.5
+      ],
+      "tilt_sim_drop_12": 0.0246,
+      "tilt_r1_drop_12": 5.5,
+      "sim_drop_reduction_vs_b3p_pct": 12.8,
+      "r1_drop_reduction_vs_b3p_pct": -31.9,
+      "r1_drop_reduction_vs_v2_pct": 0.0,
+      "sim_drop_reduction_vs_v2_pct": 0.0
+    },
+    "voldec_v3_homog_diff1k": {
+      "tilt_sim": [
+        0.8768,
+        0.8718,
+        0.8652,
+        0.8602
+      ],
+      "tilt_r1": [
+        85.33,
+        85.0,
+        83.33,
+        83.83
+      ],
+      "tilt_sim_drop_12": 0.0166,
+      "tilt_r1_drop_12": 1.5,
+      "sim_drop_reduction_vs_b3p_pct": 41.1,
+      "r1_drop_reduction_vs_b3p_pct": 64.0,
+      "r1_drop_reduction_vs_v2_pct": 72.7,
+      "sim_drop_reduction_vs_v2_pct": 32.5
+    },
+    "voldec_v4_jepa": {
+      "tilt_sim": [
+        0.8715,
+        0.8685,
+        0.8675,
+        0.8618
+      ],
+      "tilt_r1": [
+        83.83,
+        83.83,
+        82.83,
+        80.0
+      ],
+      "gated_r1": [
+        90.0,
+        88.33,
+        86.0,
+        84.83
+      ],
+      "tilt_sim_drop_12": 0.0097,
+      "tilt_r1_drop_12": 3.83,
+      "gated_r1_drop_12": 5.17,
+      "sim_drop_reduction_vs_b3p_pct": 65.6,
+      "r1_drop_reduction_vs_b3p_pct": 8.2,
+      "r1_drop_reduction_vs_v2_pct": 30.4,
+      "sim_drop_reduction_vs_v2_pct": 60.6
+    }
+  }
+}

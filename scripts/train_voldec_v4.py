@@ -211,6 +211,7 @@ def main():
     ap.add_argument("--views-per-sku", type=int, default=2)
     ap.add_argument("--lr-head", type=float, default=4e-4)
     ap.add_argument("--lr-lora", type=float, default=2e-4)
+    ap.add_argument("--weight-decay", type=float, default=1e-4)
     ap.add_argument("--lambda-siglip", type=float, default=0.4)
     ap.add_argument("--lambda-jepa", type=float, default=0.5)
     ap.add_argument("--lambda-vol", type=float, default=1.0)
@@ -222,6 +223,11 @@ def main():
     ap.add_argument("--diff-dir", type=Path, default=None)
     ap.add_argument("--diff-max-per-sku", type=int, default=2)
     ap.add_argument("--top-k", type=int, default=50)
+    ap.add_argument("--default-w1", type=float, default=0.25)
+    ap.add_argument("--default-w2", type=float, default=0.75)
+    ap.add_argument("--default-tau", type=float, default=0.06)
+    ap.add_argument("--default-beta", type=float, default=0.06)
+    ap.add_argument("--unseen-dev", action="store_true", help="Carve 15% train-dev strictly from SEEN clusters in unseen40 scenario")
     ap.add_argument("--save-feats", action="store_true")
     ap.add_argument("--seed", type=int, default=42)
     args = ap.parse_args()
@@ -279,7 +285,8 @@ def main():
             fit_slice = crops[:1]
             dev_slice = []
         else:
-            n_dev = max(1, int(0.15 * len(crops))) if args.scenario == "seen" else 0
+            use_dev = (args.scenario == "seen") or (args.scenario == "unseen40" and args.unseen_dev)
+            n_dev = max(1, int(0.15 * len(crops))) if use_dev else 0
             dev_slice = crops[:n_dev]
             fit_slice = crops[n_dev:]
 
@@ -386,11 +393,11 @@ def main():
         aux_params.extend([p for p in jepa_aux.parameters() if p.requires_grad])
 
     param_groups = [
-        {"params": lora_params, "lr": args.lr_lora, "weight_decay": 1e-4},
-        {"params": head_params, "lr": args.lr_head, "weight_decay": 1e-4},
+        {"params": lora_params, "lr": args.lr_lora, "weight_decay": args.weight_decay},
+        {"params": head_params, "lr": args.lr_head, "weight_decay": args.weight_decay},
     ]
     if aux_params:
-        param_groups.append({"params": aux_params, "lr": args.lr_head, "weight_decay": 1e-4})
+        param_groups.append({"params": aux_params, "lr": args.lr_head, "weight_decay": args.weight_decay})
 
     opt = torch.optim.AdamW(param_groups)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.epochs * args.batches_per_epoch)
@@ -508,8 +515,8 @@ def main():
     print_metrics_summary(f"{args.run_name} [z_vol 256-d only]", m_vol)
     print_metrics_summary(f"{args.run_name} [z_detail 64x128 MaxSim only]", m_det)
 
-    # Tune V4 collision-gate ONLY on train-dev (seen); canonical weights otherwise
-    if args.scenario == "seen" and len(dev_records) > 0:
+    # Tune V4 collision-gate ONLY on train-dev (seen, or seen-only subset when --unseen-dev); canonical defaults otherwise
+    if len(dev_records) > 0:
         df_ = extract_features_v4(model, dev_records, device, args.size, model.patch_size, fill_rgb)
         ds_sim = df_["z_series"] @ gf["z_series"].T
         dv_sim = df_["z_vol"] @ gf["z_vol"].T
@@ -517,7 +524,11 @@ def main():
         d_ids = [r["sku_id"] for r in dev_records]
         cfg = tune_reranker_params_v4(ds_sim, dv_sim, dd_sim, d_ids, g_ids, top_k=args.top_k, use_scale=False)
     else:
-        cfg = {"w1": 0.45, "w2": 0.55, "tau": 0.12, "beta": 0.04, "lam_scale": 0.0, "top_k": args.top_k}
+        cfg = {
+            "w1": args.default_w1, "w2": args.default_w2,
+            "tau": args.default_tau, "beta": args.default_beta,
+            "lam_scale": 0.0, "top_k": args.top_k,
+        }
 
     fin_pure, etas = gated_rerank_v4(
         vs_sim, vv_sim, vd_sim, top_k=cfg["top_k"],

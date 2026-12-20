@@ -1,0 +1,223 @@
+{
+  "dims": {
+    "z_series": 768,
+    "z_vol": 256,
+    "z_detail": "64x128"
+  },
+  "sku_1000": {
+    "n_gallery": 1000,
+    "hnsw_build_sec": 1.2,
+    "gpu_fp16_payload_mb": 16.1,
+    "k30_gpu_fp16": {
+      "stage1_hnsw": {
+        "p50_ms": 0.064,
+        "p95_ms": 0.073,
+        "p99_ms": 0.082,
+        "mean_ms": 0.065
+      },
+      "stage2_gated_rerank": {
+        "p50_ms": 0.189,
+        "p95_ms": 0.213,
+        "p99_ms": 0.231,
+        "mean_ms": 0.263
+      },
+      "total": {
+        "p50_ms": 0.253,
+        "p95_ms": 0.282,
+        "p99_ms": 0.304,
+        "mean_ms": 0.328
+      }
+    },
+    "k30_cpu_fp32": {
+      "stage1_hnsw": {
+        "p50_ms": 0.066,
+        "p95_ms": 0.078,
+        "p99_ms": 0.1,
+        "mean_ms": 0.068
+      },
+      "stage2_gated_rerank": {
+        "p50_ms": 1.118,
+        "p95_ms": 1.486,
+        "p99_ms": 16.912,
+        "mean_ms": 1.718
+      },
+      "total": {
+        "p50_ms": 1.185,
+        "p95_ms": 1.552,
+        "p99_ms": 16.975,
+        "mean_ms": 1.786
+      }
+    },
+    "k50_gpu_fp16": {
+      "stage1_hnsw": {
+        "p50_ms": 0.068,
+        "p95_ms": 0.074,
+        "p99_ms": 0.084,
+        "mean_ms": 0.068
+      },
+      "stage2_gated_rerank": {
+        "p50_ms": 0.208,
+        "p95_ms": 0.224,
+        "p99_ms": 0.24,
+        "mean_ms": 0.206
+      },
+      "total": {
+        "p50_ms": 0.276,
+        "p95_ms": 0.299,
+        "p99_ms": 0.312,
+        "mean_ms": 0.275
+      }
+    },
+    "k50_cpu_fp32": {
+      "stage1_hnsw": {
+        "p50_ms": 0.161,
+        "p95_ms": 0.19,
+        "p99_ms": 0.195,
+        "mean_ms": 0.157
+      },
+      "stage2_gated_rerank": {
+        "p50_ms": 47.817,
+        "p95_ms": 73.263,
+        "p99_ms": 99.872,
+        "mean_ms": 45.07
+      },
+      "total": {
+        "p50_ms": 47.987,
+        "p95_ms": 73.434,
+        "p99_ms": 100.044,
+        "mean_ms": 45.227
+      }
+    },
+    "source_run": "voldec_v4_jepa"
+  },
+  "sku_10000": {
+    "n_gallery": 10000,
+    "hnsw_build_sec": 2.56,
+    "gpu_fp16_payload_mb": 161.1,
+    "k30_gpu_fp16": {
+      "stage1_hnsw": {
+        "p50_ms": 0.24,
+        "p95_ms": 0.283,
+        "p99_ms": 0.304,
+        "mean_ms": 0.244
+      },
+      "stage2_gated_rerank": {
+        "p50_ms": 0.251,
+        "p95_ms": 0.311,
+        "p99_ms": 0.327,
+        "mean_ms": 0.253
+      },
+      "total": {
+        "p50_ms": 0.496,
+        "p95_ms": 0.571,
+        "p99_ms": 0.604,
+        "mean_ms": 0.496
+      }
+    },
+    "k30_cpu_fp32": {
+      "stage1_hnsw": {
+        "p50_ms": 0.238,
+        "p95_ms": 0.279,
+        "p99_ms": 0.301,
+        "mean_ms": 0.242
+      },
+      "stage2_gated_rerank": {
+        "p50_ms": 1.128,
+        "p95_ms": 1.583,
+        "p99_ms": 15.772,
+        "mean_ms": 1.588
+      },
+      "total": {
+        "p50_ms": 1.366,
+        "p95_ms": 1.818,
+        "p99_ms": 15.993,
+        "mean_ms": 1.83
+      }
+    },
+    "k50_gpu_fp16": {
+      "stage1_hnsw": {
+        "p50_ms": 0.224,
+        "p95_ms": 0.26,
+        "p99_ms": 0.288,
+        "mean_ms": 0.227
+      },
+      "stage2_gated_rerank": {
+        "p50_ms": 0.201,
+        "p95_ms": 0.228,
+        "p99_ms": 0.249,
+        "mean_ms": 0.208
+      },
+      "total": {
+        "p50_ms": 0.431,
+        "p95_ms": 0.476,
+        "p99_ms": 0.518,
+        "mean_ms": 0.435
+      }
+    },
+    "k50_cpu_fp32": {
+      "stage1_hnsw": {
+        "p50_ms": 0.365,
+        "p95_ms": 0.619,
+        "p99_ms": 0.898,
+        "mean_ms": 0.388
+      },
+      "stage2_gated_rerank": {
+        "p50_ms": 17.743,
+        "p95_ms": 47.705,
+        "p99_ms": 52.011,
+        "mean_ms": 22.359
+      },
+      "total": {
+        "p50_ms": 18.144,
+        "p95_ms": 48.07,
+        "p99_ms": 52.406,
+        "mean_ms": 22.746
+      }
+    }
+  },
+  "sku_72000": {
+    "n_gallery": 72000,
+    "hnsw_build_sec": 10.6,
+    "gpu_fp16_payload_mb": 1160.2,
+    "k30_gpu_fp16": {
+      "stage1_hnsw": {
+        "p50_ms": 0.562,
+        "p95_ms": 0.72,
+        "p99_ms": 0.967,
+        "mean_ms": 0.617
+      },
+      "stage2_gated_rerank": {
+        "p50_ms": 0.241,
+        "p95_ms": 0.335,
+        "p99_ms": 0.548,
+        "mean_ms": 0.253
+      },
+      "total": {
+        "p50_ms": 0.807,
+        "p95_ms": 1.025,
+        "p99_ms": 1.597,
+        "mean_ms": 0.87
+      }
+    },
+    "k50_gpu_fp16": {
+      "stage1_hnsw": {
+        "p50_ms": 0.564,
+        "p95_ms": 0.704,
+        "p99_ms": 0.801,
+        "mean_ms": 0.572
+      },
+      "stage2_gated_rerank": {
+        "p50_ms": 0.243,
+        "p95_ms": 0.326,
+        "p99_ms": 0.484,
+        "mean_ms": 0.348
+      },
+      "total": {
+        "p50_ms": 0.813,
+        "p95_ms": 1.006,
+        "p99_ms": 1.259,
+        "mean_ms": 0.92
+      }
+    }
+  }
+}

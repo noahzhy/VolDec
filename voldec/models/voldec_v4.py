@@ -54,6 +54,11 @@ class ARRoPEAttentionBlock(nn.Module):
             nn.Dropout(0.05),
             nn.Linear(mlp_hid, dim),
         )
+        # Residual identity-init: preserve pre-trained Cat2Real spatial geometry at epoch 0
+        nn.init.zeros_(self.proj.weight)
+        nn.init.zeros_(self.proj.bias)
+        nn.init.zeros_(self.mlp[-1].weight)
+        nn.init.zeros_(self.mlp[-1].bias)
 
         # Frequencies for 2D axial rotary embedding (quarter head_dim per axis -> cos/sin pair)
         inv_freq = 1.0 / (rope_base ** (torch.arange(0, self.half_dim, 2).float() / self.half_dim))
