@@ -1,0 +1,120 @@
+{
+  "overall": {
+    "n": 8559,
+    "R@1": 87.71,
+    "R@5": 96.51,
+    "mAP": 91.74,
+    "Cluster@1": 93.68,
+    "Cluster@5": 98.54,
+    "TSR": 5.97,
+    "CFPR": 6.32,
+    "TwinOnly_R@1": 86.73,
+    "avg_margin12": 0.2248
+  },
+  "easy": {
+    "n": 3994,
+    "R@1": 93.89,
+    "R@5": 98.17,
+    "mAP": 95.93,
+    "Cluster@1": 93.89,
+    "Cluster@5": 98.17,
+    "TSR": 0.0,
+    "CFPR": 6.11,
+    "TwinOnly_R@1": null,
+    "avg_margin12": 0.2338
+  },
+  "volume": {
+    "n": 2284,
+    "R@1": 74.74,
+    "R@5": 92.82,
+    "mAP": 82.91,
+    "Cluster@1": 93.13,
+    "Cluster@5": 98.82,
+    "TSR": 18.39,
+    "CFPR": 6.87,
+    "TwinOnly_R@1": 78.77,
+    "avg_margin12": 0.2063
+  },
+  "flavor": {
+    "n": 2281,
+    "R@1": 89.87,
+    "R@5": 97.28,
+    "mAP": 93.26,
+    "Cluster@1": 93.86,
+    "Cluster@5": 98.9,
+    "TSR": 3.99,
+    "CFPR": 6.14,
+    "TwinOnly_R@1": 94.7,
+    "avg_margin12": 0.2273
+  },
+  "volume_type_ar": {
+    "n": 1972,
+    "R@1": 74.49,
+    "R@5": 92.65,
+    "mAP": 82.67,
+    "Cluster@1": 92.85,
+    "Cluster@5": 98.68,
+    "TSR": 18.36,
+    "CFPR": 7.15,
+    "TwinOnly_R@1": 78.9,
+    "avg_margin12": 0.2086
+  },
+  "volume_type_microtext": {
+    "n": 312,
+    "R@1": 76.28,
+    "R@5": 93.91,
+    "mAP": 84.45,
+    "Cluster@1": 94.87,
+    "Cluster@5": 99.68,
+    "TSR": 18.59,
+    "CFPR": 5.13,
+    "TwinOnly_R@1": 77.88,
+    "avg_margin12": 0.1916
+  },
+  "meta": {
+    "train_sec": 506.8,
+    "history": [
+      {
+        "epoch": 1,
+        "total": 0.68312
+      },
+      {
+        "epoch": 2,
+        "total": 0.28638
+      },
+      {
+        "epoch": 3,
+        "total": 0.11535
+      },
+      {
+        "epoch": 4,
+        "total": 0.06216
+      },
+      {
+        "epoch": 5,
+        "total": 0.04229
+      },
+      {
+        "epoch": 6,
+        "total": 0.03196
+      },
+      {
+        "epoch": 7,
+        "total": 0.03188
+      },
+      {
+        "epoch": 8,
+        "total": 0.02618
+      },
+      {
+        "epoch": 9,
+        "total": 0.01758
+      },
+      {
+        "epoch": 10,
+        "total": 0.01792
+      }
+    ],
+    "trainable_M": 4.51
+  }
+}

@@ -230,6 +230,9 @@ __marimo__/
 /logs/
 /results/checkpoints/
 /results/diffusion/
+/results/1k/checkpoints/
+/results/1k/diffusion/
+/results/1k/diffusion_full1k/
 /sku_pms_export.csv
 /sku_confusion_analysis.xlsx
 /us_cpg_sku_volume_confuse_flavor_confuse.html

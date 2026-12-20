@@ -22,8 +22,8 @@ from voldec.diffusion.sim_compose import segment_white_bg_foreground
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", type=Path, default=Path("/datadrive/haoyu/VolDec"))
-    ap.add_argument("--out-dir", type=Path, default=Path("/datadrive/haoyu/VolDec/results/1k/diffusion/pairs"))
-    ap.add_argument("--n-skus", type=int, default=200)
+    ap.add_argument("--out-dir", type=Path, default=Path("/datadrive/haoyu/VolDec/results/1k/diffusion_full1k/pairs"))
+    ap.add_argument("--n-skus", type=int, default=1000)
     ap.add_argument("--max-per-sku", type=int, default=8)
     ap.add_argument("--size", type=int, default=192)
     ap.add_argument("--seed", type=int, default=42)
@@ -42,13 +42,22 @@ def main():
     with open(data_dir / "val_crops.csv", encoding="utf-8") as f:
         va_rows = list(csv.DictReader(f))
 
-    # Stratified sample: 80 easy + 60 volume + 60 flavor = 200 SKUs
-    easy = [s for s in skus if s["slice"] == "easy"]; rng.shuffle(easy)
-    vol = [s for s in skus if s["slice"] == "volume"]; rng.shuffle(vol)
-    flav = [s for s in skus if s["slice"] == "flavor"]; rng.shuffle(flav)
-    chosen = easy[:80] + vol[:60] + flav[:60]
-    rng.shuffle(chosen)
-    dev_set = {s["sku_id"] for s in chosen[:40]}
+    # Stratified sample across ALL 1,000 SKUs (or specified --n-skus)
+    if args.n_skus >= len(skus):
+        chosen = list(skus)
+        rng.shuffle(chosen)
+        n_dev = max(40, int(0.20 * len(chosen)))
+        dev_set = {s["sku_id"] for s in chosen[:n_dev]}
+    else:
+        easy = [s for s in skus if s["slice"] == "easy"]; rng.shuffle(easy)
+        vol = [s for s in skus if s["slice"] == "volume"]; rng.shuffle(vol)
+        flav = [s for s in skus if s["slice"] == "flavor"]; rng.shuffle(flav)
+        n_e = int(0.4 * args.n_skus)
+        n_v = (args.n_skus - n_e) // 2
+        n_f = args.n_skus - n_e - n_v
+        chosen = easy[:n_e] + vol[:n_v] + flav[:n_f]
+        rng.shuffle(chosen)
+        dev_set = {s["sku_id"] for s in chosen[: max(10, int(0.20 * len(chosen)))]}
 
     # Holdout scenes from val_crops
     holdout_path = out_dir / "holdout.csv"

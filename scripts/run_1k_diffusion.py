@@ -20,13 +20,16 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, "/datadrive/haoyu/VolDec/third_party/train-product-diffusion/scripts")
 from product_model import ConditionalDiffusion, PrintDecoder
-from voldec.diffusion.sim_compose import compose_on_shelf
+from voldec.diffusion.sim_compose import compose_on_shelf, compose_on_shelf_v2
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", type=Path, default=Path("/datadrive/haoyu/VolDec"))
     ap.add_argument("--checkpoint", type=Path, default=Path("/datadrive/haoyu/VolDec/results/1k/diffusion/fit/refiner.pt"))
+    ap.add_argument("--out-dir", type=Path, default=None, help="Output dir for generated views (default data/mvp1000/diffusion_ft)")
+    ap.add_argument("--grid-out", type=Path, default=None, help="Output path for visual comparison grid")
+    ap.add_argument("--v2-compose", action="store_true", help="Use diverse pose/perspective/lighting/glare compositor v2")
     ap.add_argument("--weights", type=Path, default=Path("/datadrive/haoyu/VolDec/third_party/train-product-diffusion/assets/weights"))
     ap.add_argument("--device", default="cuda:1")
     ap.add_argument("--views-per-sku", type=int, default=4)
@@ -39,7 +42,7 @@ def main():
 
     device = torch.device(args.device if torch.cuda.is_available() else "cpu")
     data_dir = args.root / "data" / "mvp1000"
-    ft_dir = data_dir / "diffusion_ft"
+    ft_dir = args.out_dir if args.out_dir is not None else (data_dir / "diffusion_ft")
     ft_dir.mkdir(parents=True, exist_ok=True)
 
     with open(data_dir / "skus.csv", encoding="utf-8") as f:
@@ -78,7 +81,12 @@ def main():
             seed = int(args.seed * 1000 + idx * 37 + j)
             rng = np.random.default_rng(seed)
             bg = Image.open(shelves[int(rng.integers(len(shelves)))]).convert("RGB")
-            sim_pil, mask_pil, _ = compose_on_shelf(cat_img, bg, out_size=args.out_size, rng=rng)
+            if args.v2_compose:
+                sim_pil, mask_pil, _ = compose_on_shelf_v2(
+                    cat_img, bg, out_size=args.out_size, rng=rng, is_flavor=(s["slice"] == "flavor")
+                )
+            else:
+                sim_pil, mask_pil, _ = compose_on_shelf(cat_img, bg, out_size=args.out_size, rng=rng)
             src_hi = np.asarray(sim_pil, dtype=np.float32)
             msk_hi = np.asarray(mask_pil, dtype=np.float32) / 255.0
             src_192 = cv2.resize(src_hi, (192, 192), interpolation=cv2.INTER_AREA)
@@ -106,7 +114,8 @@ def main():
         + [s for s in skus if s["slice"] == "flavor" and s["is_seed100"] == "0"][:4]
     )
     cell, pad = 128, 6
-    headers = ["Catalog", "FT-Diff #0", "FT-Diff #1", "Real Crop"]
+    n_views_show = min(4, args.views_per_sku) if args.v2_compose else min(2, args.views_per_sku)
+    headers = ["Catalog"] + [f"FT-Diff-v2 #{j}" if args.v2_compose else f"FT-Diff #{j}" for j in range(n_views_show)] + ["Real Crop"]
     W = 240 + len(headers) * (cell + pad) + 12
     H = 34 + len(chosen) * (cell + pad) + 12
     canvas = Image.new("RGB", (W, H), (250, 250, 252))
@@ -118,12 +127,11 @@ def main():
         y = 34 + ri * (cell + pad)
         st = args.strength_flavor if s["slice"] == "flavor" else args.strength_vol
         draw.text((8, y + 14), f"{sid} [{s['slice']}|s={st}]\n{s['routing_type']}\n{s['sku_name'][:28]}\n{s['sku_name'][28:56]}", fill=(20, 20, 20))
-        paths = [
-            s["primary_catalog_path"],
-            str(ft_dir / sid / "ft_00.jpg"),
-            str(ft_dir / sid / "ft_01.jpg"),
-            first_crop.get(sid, s["primary_catalog_path"]),
-        ]
+        paths = (
+            [s["primary_catalog_path"]]
+            + [str(ft_dir / sid / f"ft_{j:02d}.jpg") for j in range(n_views_show)]
+            + [first_crop.get(sid, s["primary_catalog_path"])]
+        )
         for ci, p in enumerate(paths):
             x = 240 + ci * (cell + pad)
             if Path(p).exists():
@@ -133,7 +141,7 @@ def main():
                 tile.paste(im, ((cell - im.width) // 2, (cell - im.height) // 2))
                 canvas.paste(tile, (x, y))
             draw.rectangle([x, y, x + cell - 1, y + cell - 1], outline=(180, 185, 195), width=1)
-    out_grid = args.root / "results" / "1k" / "figures" / "diffusion_1k_grid.png"
+    out_grid = args.grid_out if args.grid_out is not None else (args.root / "results" / "1k" / "figures" / "diffusion_1k_grid.png")
     out_grid.parent.mkdir(parents=True, exist_ok=True)
     canvas.save(out_grid, quality=92)
     print(f"Saved {out_grid}")

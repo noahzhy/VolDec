@@ -160,3 +160,66 @@ def apply_anisotropic_stretch(img: Image.Image, factor: float) -> Image.Image:
     w, h = img.size
     new_w = max(8, int(round(w * (1.0 + factor))))
     return img.resize((new_w, h), Image.BICUBIC)
+
+
+def apply_controlled_homography_jitter(
+    img: Image.Image,
+    max_warp: float = 0.075,
+    max_rot_deg: float = 6.0,
+    rng: np.random.Generator | None = None,
+) -> Image.Image:
+    """Apply controlled perspective/homography tilt + mild rotation to simulate real
+    overhead, low-angle, and oblique shelf views while keeping physical bottle/cap/body
+    proportions intact (breaking raw 2D axis-aligned bbox shortcuts).
+    """
+    if rng is None:
+        rng = np.random.default_rng()
+    arr = np.asarray(img.convert("RGB"))
+    h, w, _ = arr.shape
+    if min(h, w) < 16:
+        return img.convert("RGB")
+
+    # Mild in-plane rotation
+    angle = float(rng.uniform(-max_rot_deg, max_rot_deg))
+    M_rot = cv2.getRotationMatrix2D((w * 0.5, h * 0.5), angle, 1.0)
+    arr = cv2.warpAffine(arr, M_rot, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+
+    # Random trapezoidal/perspective corner warp
+    dw = max_warp * w
+    dh = max_warp * h
+    src = np.array([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]], dtype=np.float32)
+    dst = src + np.array(
+        [
+            [rng.uniform(0.0, dw), rng.uniform(0.0, dh)],
+            [rng.uniform(-dw, 0.0), rng.uniform(0.0, dh)],
+            [rng.uniform(-dw, 0.0), rng.uniform(-dh, 0.0)],
+            [rng.uniform(0.0, dw), rng.uniform(-dh, 0.0)],
+        ],
+        dtype=np.float32,
+    )
+    H = cv2.getPerspectiveTransform(src, dst)
+    warped = cv2.warpPerspective(arr, H, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    return Image.fromarray(warped)
+
+
+def apply_perspective_tilt(img: Image.Image, tilt: float = 0.08) -> Image.Image:
+    """Deterministic top-down perspective trapezoid warp for diagnostic evaluation."""
+    if tilt <= 0.0:
+        return img.convert("RGB")
+    arr = np.asarray(img.convert("RGB"))
+    h, w, _ = arr.shape
+    dw = float(tilt * w)
+    dh = float(0.45 * tilt * h)
+    src = np.array([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]], dtype=np.float32)
+    dst = np.array(
+        [
+            [dw, 0.0],
+            [w - 1 - dw, dh],
+            [w - 1, h - 1],
+            [0.0, h - 1 - dh],
+        ],
+        dtype=np.float32,
+    )
+    H = cv2.getPerspectiveTransform(src, dst)
+    warped = cv2.warpPerspective(arr, H, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    return Image.fromarray(warped)

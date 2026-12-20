@@ -28,9 +28,17 @@ def segment_white_bg_foreground(img: Image.Image, thresh: float = 20.0):
     dist = np.linalg.norm(rgb.astype(np.float32) - bg_color[None, None, :], axis=2)
     raw = (dist > thresh).astype(np.uint8) * 255
 
+    # Edge-barrier closure so pure-white boxes (e.g., white skincare cartons) do NOT
+    # get flood-filled transparent through thin bright borders.
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    edges = cv2.Canny(gray, 35, 110)
+    edges = cv2.dilate(edges, np.ones((3, 3), np.uint8), iterations=1)
+    barrier = ((raw > 0) | (edges > 0)).astype(np.uint8)
+    barrier = cv2.morphologyEx(barrier, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+
     # Flood-fill from image borders on the inverse mask so white pixels INSIDE the
     # product (e.g. white packaging, diapers, labels) stay fully opaque!
-    inv = (raw == 0).astype(np.uint8)
+    inv = (barrier == 0).astype(np.uint8)
     ff = inv.copy()
     ff_mask = np.zeros((h + 2, w + 2), dtype=np.uint8)
     for x in range(0, w, max(1, w // 16)):
@@ -162,6 +170,142 @@ def compose_on_shelf(
     canvas[oy : oy + nh, ox : ox + nw] = (
         a3 * fg_lit + (1.0 - a3) * canvas[oy : oy + nh, ox : ox + nw]
     )
+
+    sim_uint8 = np.clip(canvas, 0, 255).astype(np.uint8)
+    edit_mask = compute_text_protect_mask(sim_uint8, alpha_canvas)
+    return Image.fromarray(sim_uint8), Image.fromarray(edit_mask, mode="L"), alpha_canvas
+
+
+def compose_on_shelf_v2(
+    catalog_img: Image.Image,
+    shelf_bg: Image.Image,
+    out_size: int = 256,
+    rng: np.random.Generator | None = None,
+    is_flavor: bool = False,
+):
+    """Diverse pose, perspective, store lighting, glare & sensor compositor for Diffusion v2.
+
+    Directly fixes the lack of view/angle/lighting diversity observed in v1:
+    - Random in-plane rotation (-8..+8 deg) & 3D-like perspective/trapezoid tilt (±6%)
+    - Varied framing scale (0.66..0.92) & optional bottom shelf-lip occlusion (p=0.25)
+    - Strong directional overhead/side lighting gradient + fluorescent specular reflection band
+    - Realistic store color-temperature shift (gentler for Flavor to protect scent hues)
+    - Subtle lens blur (p=0.30) & sensor grain
+    """
+    if rng is None:
+        rng = np.random.default_rng(42)
+
+    fg_rgb, fg_alpha = segment_white_bg_foreground(catalog_img)
+    fh, fw, _ = fg_rgb.shape
+
+    # Pad foreground slightly before rotation/perspective warp so corners never clip
+    pad = max(12, int(0.14 * max(fw, fh)))
+    fg_p = cv2.copyMakeBorder(fg_rgb, pad, pad, pad, pad, cv2.BORDER_REPLICATE)
+    al_p = cv2.copyMakeBorder(fg_alpha, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=0.0)
+    ph, pw = al_p.shape
+
+    # 1. Diverse rotation & 3D-like perspective tilt (simulates俯拍/仰拍/斜拍)
+    angle = float(rng.uniform(-8.0, 8.0))
+    M_rot = cv2.getRotationMatrix2D((pw * 0.5, ph * 0.5), angle, 1.0)
+    fg_p = cv2.warpAffine(fg_p, M_rot, (pw, ph), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    al_p = cv2.warpAffine(al_p, M_rot, (pw, ph), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0.0)
+
+    warp_frac = 0.06
+    dw, dh = warp_frac * fw, warp_frac * fh
+    src = np.array([[pad, pad], [pad + fw, pad], [pad + fw, pad + fh], [pad, pad + fh]], dtype=np.float32)
+    dst = src + np.array([
+        [rng.uniform(-dw, dw), rng.uniform(-dh, dh)],
+        [rng.uniform(-dw, dw), rng.uniform(-dh, dh)],
+        [rng.uniform(-dw, dw), rng.uniform(-dh, dh)],
+        [rng.uniform(-dw, dw), rng.uniform(-dh, dh)],
+    ], dtype=np.float32)
+    H = cv2.getPerspectiveTransform(src, dst)
+    fg_p = cv2.warpPerspective(fg_p, H, (pw, ph), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    al_p = cv2.warpPerspective(al_p, H, (pw, ph), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0.0)
+
+    ys, xs = np.where(al_p > 0.25)
+    if len(xs) > 100:
+        x0, x1 = int(xs.min()), int(xs.max()) + 1
+        y0, y1 = int(ys.min()), int(ys.max()) + 1
+        fg_rgb, fg_alpha = fg_p[y0:y1, x0:x1], al_p[y0:y1, x0:x1]
+        fh, fw = fg_alpha.shape
+
+    # 2. Random crop of real shelf background
+    bg_arr = np.asarray(shelf_bg.convert("RGB"))
+    bh, bw, _ = bg_arr.shape
+    crop_sz = max(64, min(int(min(bh, bw) * rng.uniform(0.30, 0.90)), bh, bw))
+    by0 = int(rng.integers(0, max(1, bh - crop_sz + 1)))
+    bx0 = int(rng.integers(0, max(1, bw - crop_sz + 1)))
+    bg_crop = cv2.resize(bg_arr[by0 : by0 + crop_sz, bx0 : bx0 + crop_sz], (out_size, out_size), interpolation=cv2.INTER_CUBIC).astype(np.float32)
+    bg_blur = int(rng.choice([0, 3, 5, 7]))
+    if bg_blur > 0:
+        bg_crop = cv2.GaussianBlur(bg_crop, (bg_blur, bg_blur), 0)
+    bg_crop = np.clip(bg_crop * rng.uniform(0.55, 1.15), 0, 255)
+
+    # 3. Fit foreground preserving warped aspect ratio with diverse framing
+    fill_ratio = float(rng.uniform(0.66, 0.92))
+    scale = (out_size * fill_ratio) / float(max(fw, fh))
+    nw = max(8, int(round(fw * scale)))
+    nh = max(8, int(round(fh * scale)))
+    fg_r = cv2.resize(fg_rgb, (nw, nh), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC).astype(np.float32)
+    al_r = cv2.resize(fg_alpha, (nw, nh), interpolation=cv2.INTER_LINEAR)
+
+    # 4. Rich store lighting: directional gradient + specular highlight band + color temp
+    yy, xx = np.mgrid[0:nh, 0:nw].astype(np.float32)
+    ang = float(rng.uniform(0, 2 * np.pi))
+    xn = xx / max(nw, 1) - 0.5
+    yn = yy / max(nh, 1) - 0.5
+    grad = xn * np.cos(ang) + yn * np.sin(ang)
+    illum = 1.0 + grad * float(rng.uniform(0.15, 0.38))
+
+    if is_flavor:
+        wb = np.array([rng.uniform(0.95, 1.05), rng.uniform(0.96, 1.04), rng.uniform(0.93, 1.05)], dtype=np.float32)
+        brightness = float(rng.uniform(0.84, 1.08))
+    else:
+        wb = np.array([rng.uniform(0.86, 1.16), rng.uniform(0.90, 1.08), rng.uniform(0.82, 1.18)], dtype=np.float32)
+        brightness = float(rng.uniform(0.72, 1.15))
+
+    fg_lit = fg_r * illum[:, :, None] * wb[None, None, :] * brightness
+
+    # Soft fluorescent specular highlight streak (p=0.55)
+    if rng.random() < 0.55:
+        s_ang = float(rng.uniform(-0.8, 0.8))
+        pos = float(rng.uniform(-0.35, 0.35))
+        width = float(rng.uniform(0.06, 0.16))
+        dist_band = (xn * np.cos(s_ang) + yn * np.sin(s_ang)) - pos
+        glare_amp = float(rng.uniform(18.0, 42.0 if not is_flavor else 28.0))
+        glare = glare_amp * np.exp(-0.5 * (dist_band / width) ** 2)
+        fg_lit = fg_lit + glare[:, :, None]
+
+    fg_lit = np.clip(fg_lit, 0, 255)
+
+    # 5. Placement jitter + optional subtle shelf-lip occlusion
+    max_ox = max(0, out_size - nw)
+    max_oy = max(0, out_size - nh)
+    ox = int(max_ox * rng.uniform(0.20, 0.80))
+    oy = int(max_oy * rng.uniform(0.25, 0.78))
+
+    canvas = bg_crop.copy()
+    alpha_canvas = np.zeros((out_size, out_size), dtype=np.float32)
+    alpha_canvas[oy : oy + nh, ox : ox + nw] = al_r
+
+    shadow = cv2.GaussianBlur(alpha_canvas, (17, 17), 5.5)
+    shadow = np.roll(shadow, shift=min(8, max(3, out_size // 48)), axis=0)
+    canvas = canvas * (1.0 - float(rng.uniform(0.22, 0.42)) * shadow[:, :, None])
+
+    a3 = al_r[:, :, None]
+    canvas[oy : oy + nh, ox : ox + nw] = a3 * fg_lit + (1.0 - a3) * canvas[oy : oy + nh, ox : ox + nw]
+
+    if rng.random() < 0.25:
+        lip_h = int(out_size * rng.uniform(0.03, 0.07))
+        lip_tone = float(rng.uniform(140, 210))
+        canvas[out_size - lip_h :, :] = 0.25 * canvas[out_size - lip_h :, :] + 0.75 * lip_tone
+
+    # 6. Mild lens blur & sensor grain
+    if rng.random() < 0.30:
+        canvas = cv2.GaussianBlur(canvas, (3, 3), float(rng.uniform(0.4, 0.9)))
+    grain_sigma = float(rng.uniform(1.5, 5.5))
+    canvas = canvas + rng.normal(0.0, grain_sigma, canvas.shape).astype(np.float32)
 
     sim_uint8 = np.clip(canvas, 0, 255).astype(np.uint8)
     edit_mask = compute_text_protect_mask(sim_uint8, alpha_canvas)

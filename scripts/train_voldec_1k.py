@@ -26,6 +26,7 @@ from torchvision import transforms
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from voldec.data.sampler import TwinClusterBatchSampler
 from voldec.data.transforms import (
+    apply_controlled_homography_jitter,
     compute_sharpness_score,
     letterbox_with_meta,
     make_normalize,
@@ -60,6 +61,7 @@ class VolDecV2Dataset(Dataset):
         is_train: bool = True,
         force_resize_vol: bool = False,
         vol_color_dropout: bool = True,
+        vol_homog_jitter: bool = False,
         sku_to_idx: dict | None = None,
         cluster_to_idx: dict | None = None,
         route_to_idx: dict | None = None,
@@ -70,6 +72,7 @@ class VolDecV2Dataset(Dataset):
         self.is_train = is_train
         self.force_resize_vol = force_resize_vol
         self.vol_color_dropout = vol_color_dropout
+        self.vol_homog_jitter = vol_homog_jitter
         self.sku_to_idx = sku_to_idx or {}
         self.cluster_to_idx = cluster_to_idx or {}
         self.route_to_idx = route_to_idx or {}
@@ -111,9 +114,15 @@ class VolDecV2Dataset(Dataset):
             )
         x_det = self.norm(canvas_det)
 
-        # 3. z_vol input: apply Color/Texture Dropout ONLY during VolDec-v2 training so z_vol learns PURE geometry!
-        if self.is_train and self.vol_color_drop is not None and not self.force_resize_vol:
-            img_v = self.vol_color_drop(img)
+        # 3. z_vol input: apply Color/Texture Dropout OR Controlled Homography Jitter during training
+        if self.is_train and not self.force_resize_vol and (self.vol_color_drop is not None or self.vol_homog_jitter):
+            img_v = img
+            if self.vol_homog_jitter and random.random() < 0.75:
+                img_v = apply_controlled_homography_jitter(img_v, max_warp=0.075, max_rot_deg=6.0)
+            if self.vol_color_drop is not None:
+                img_v = self.vol_color_drop(img_v)
+            elif self.det_photo is not None:
+                img_v = self.det_photo(img_v)
             canvas_vol, _, _ = letterbox_with_meta(
                 img_v, size=self.size, patch_size=self.patch_size, tight_white=is_cat
             )
@@ -210,6 +219,8 @@ def main():
     ap.add_argument("--diff-dir", type=Path, default=None)
     ap.add_argument("--diff-max-per-sku", type=int, default=4)
     ap.add_argument("--no-color-drop", action="store_true", help="voldec mode: disable grayscale/color dropout on z_vol input (ablation)")
+    ap.add_argument("--vol-homog-jitter", action="store_true", help="VolDec-v3: apply controlled homography perspective jitter to z_vol input")
+    ap.add_argument("--geo-res-scale", type=float, default=0.65, help="Residual scale for explicit geo_proj(geo_meta) in z_vol")
     ap.add_argument("--save-feats", action="store_true")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--deadline-epoch", type=float, default=0.0)
@@ -307,13 +318,15 @@ def main():
     force_resize = args.mode == "b3_forced_resize"
     single_only = args.mode == "b3_single"
     use_color_drop = args.mode == "voldec" and not args.no_color_drop
+    use_homog = args.mode == "voldec" and args.vol_homog_jitter
 
-    print(f"[{args.run_name}] mode={args.mode} scenario={args.scenario} fit={len(fit_records)} dev={len(dev_records)} val={len(val_records)} device={device}")
+    print(f"[{args.run_name}] mode={args.mode} scenario={args.scenario} cd={use_color_drop} homog={use_homog} geo_scale={args.geo_res_scale} fit={len(fit_records)} dev={len(dev_records)} val={len(val_records)} device={device}")
     model = VolDecNetV2(
         backbone_name=args.backbone,
         lora_last_n=args.lora_last_n,
         lora_rank=args.lora_rank,
         use_ar_meta=not force_resize,
+        geo_res_scale=args.geo_res_scale,
         single_vector_only=single_only,
     ).to(device)
     n_train_p = sum(p.numel() for p in model.parameters() if p.requires_grad)
@@ -321,7 +334,7 @@ def main():
 
     ds = VolDecV2Dataset(
         fit_records, size=args.size, patch_size=model.patch_size, is_train=True,
-        force_resize_vol=force_resize, vol_color_dropout=use_color_drop,
+        force_resize_vol=force_resize, vol_color_dropout=use_color_drop, vol_homog_jitter=use_homog,
         sku_to_idx=sku_to_idx, cluster_to_idx=cluster_to_idx, route_to_idx=route_to_idx,
     )
     sampler = TwinClusterBatchSampler(
@@ -358,7 +371,7 @@ def main():
         for batch in dl:
             xs = batch["x_series"].to(device, non_blocking=True)
             xv = batch["x_vol"].to(device, non_blocking=True)
-            xd = batch["x_detail"].to(device, non_blocking=True) if (use_color_drop and not single_only) else None
+            xd = batch["x_detail"].to(device, non_blocking=True) if ((use_color_drop or use_homog) and not single_only) else None
             gm = batch["geo_meta"].to(device, non_blocking=True)
             pm = batch["patch_mask"].to(device, non_blocking=True)
             ys = batch["sku_label"].to(device, non_blocking=True)

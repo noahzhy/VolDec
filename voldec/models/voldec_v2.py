@@ -41,9 +41,10 @@ class LoRALinear(nn.Module):
 class ARStripPoolHeadV2(nn.Module):
     """Enhanced AR-aware FiLM + Horiz/Vert Mean & Max Strip Pooling + Strong Geo Residual."""
 
-    def __init__(self, hidden_dim: int, out_dim: int = 256, meta_dim: int = 4, use_ar_meta: bool = True):
+    def __init__(self, hidden_dim: int, out_dim: int = 256, meta_dim: int = 4, use_ar_meta: bool = True, geo_res_scale: float = 0.65):
         super().__init__()
         self.use_ar_meta = use_ar_meta
+        self.geo_res_scale = geo_res_scale
         self.meta_mlp = nn.Sequential(
             nn.Linear(meta_dim, 64),
             nn.GELU(),
@@ -96,8 +97,8 @@ class ARStripPoolHeadV2(nn.Module):
         if self.use_ar_meta:
             parts.append(geo_meta)
         out = self.proj(torch.cat(parts, dim=-1))
-        if self.use_ar_meta:
-            out = out + 0.65 * self.geo_proj(geo_meta)
+        if self.use_ar_meta and self.geo_res_scale > 0:
+            out = out + self.geo_res_scale * self.geo_proj(geo_meta)
         return F.normalize(out, dim=-1)
 
 
@@ -113,6 +114,7 @@ class VolDecNetV2(nn.Module):
         vol_dim: int = 256,
         detail_dim: int = 128,
         use_ar_meta: bool = True,
+        geo_res_scale: float = 0.65,
         single_vector_only: bool = False,
         detail_grid: int = 12,
     ):
@@ -150,7 +152,7 @@ class VolDecNetV2(nn.Module):
             nn.Linear(512, series_dim),
         )
         # Branch 2: z_vol (geometry-first)
-        self.vol_head = ARStripPoolHeadV2(self.hidden_dim, out_dim=vol_dim, meta_dim=4, use_ar_meta=use_ar_meta)
+        self.vol_head = ARStripPoolHeadV2(self.hidden_dim, out_dim=vol_dim, meta_dim=4, use_ar_meta=use_ar_meta, geo_res_scale=geo_res_scale)
         # Branch 3: z_detail (crisp color patch tokens for ColBERT MaxSim)
         self.detail_proj = nn.Sequential(
             nn.LayerNorm(self.hidden_dim),
