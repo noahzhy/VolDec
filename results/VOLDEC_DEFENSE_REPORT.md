@@ -1,25 +1,51 @@
-# VolDec（纯视觉 DINOv3 + JEPA）补充与防御性实验报告
+# VolDec-V5（纯视觉 DINOv3 + 隐空间 JEPA）实验与审稿人防御报告
 
-> **核心模型**：`voldec_v4_jepa` — **100% 纯视觉**（训练与推理阶段均完全移除 SigLIP 2 文本编码器），`Cat2Real-DINOv3-384` 冻结底座 + 最后 6 层 LoRA (`4.428M`) + 三分支解耦（`z_series 768-d`, `z_vol 256-d [2D AR-RoPE + 32-d Fourier-AR]`, `z_detail 64×128-d`）+ **仅训练期隐空间 JEPA**（`λ_jepa = 0.5`）。  
+> **版本定义（V5）**：本报告正式将 **100% 纯视觉** 迭代版本记作 **VolDec-V5**（训练与推理阶段均完全移除 SigLIP 2 文本编码器，并引入 2D AR-RoPE 残差恒等初始化与 `ar_alpha=0.10`）；为保持链接与产物可追溯性，对应实验运行 ID / JSON 文件名仍保留 `voldec_v4_jepa`、`cs1_1k_voldec_v4_jepa`、`unseen1k_voldec_v4_jepa`。  
+> **核心架构**：`Cat2Real-DINOv3-384` 冻结底座 + 最后 6 层 LoRA (`4.428M`) + 三分支解耦（`z_series 768-d`, `z_vol 256-d [残差恒等初始化 2D AR-RoPE + 32-d Fourier-AR]`, `z_detail 64×128-d`）+ **仅训练期隐空间 JEPA**（`λ_jepa = 0.5`）。  
 > **Seen-1K 主表参考**：Overall **`95.02% / R@5 99.79%`**（`+scale: 95.07%`）、**Volume `88.84% / R@5 99.91%`（TSR `8.54%`, TwinOnly `91.16%`）**、**MicroText `88.14%`（TSR `10.90%` 全场最低，TwinOnly `89.10%` 全场最高）**、**Flavor `96.14%`（TSR `1.75%`）**。  
-> **前序报告**：[`MVP_REPORT.md`](MVP_REPORT.md) · [`MVP_1K_REPORT.md`](MVP_1K_REPORT.md) · [`VOLDEC_V4_REPORT.md`](VOLDEC_V4_REPORT.md)。
+> **版本谱系与前序报告**：`V1/V2` [`MVP_REPORT.md`](MVP_REPORT.md) → `V3` [`MVP_1K_REPORT.md`](MVP_1K_REPORT.md) → `V4` [`VOLDEC_V4_REPORT.md`](VOLDEC_V4_REPORT.md)（带 SigLIP 2）→ **`V5`（本文，去 SigLIP 2 纯视觉）**。
 
 ---
 
-## 一、6 大审稿人防御与因果诊断达成总览
+## 一、版本演进与 V4 vs V5 性能对比
 
-| # | 防御 / 诊断实验 | 说明书预期指标 | 实测结果 | 指标 JSON | 图表 |
+> **一句话总结**：去掉 SigLIP 2 升级到 **VolDec-V5** 后，熟客考场（Seen-1K）几乎打平，少样本（1-Shot）与未见商品簇（Unseen-40）大盘整体更强、几何分支更稳更敏感；唯一明显短板是**从未见过的全新品类上抠极小数字（Unseen MicroText）**下降了 `15.19 pp`。
+
+| 评估维度 | **VolDec-V4**（带 SigLIP 2 + JEPA）<br>`voldec_v4_full` | **VolDec-V5**（去 SigLIP 2 纯视觉 + 残差 AR-RoPE + JEPA）<br>`voldec_v4_jepa` | 变化（V5 − V4） |
+|---|---:|---:|---:|
+| **训练期文本依赖** | 需要 SigLIP 2 + 商品标题元数据 | **无（100% 纯视觉，零文本依赖）** | 更干净 |
+| **推理参数 / 延迟** | `4.428M` / `< 0.5 ms` | `4.428M` / **`0.276 ms` (1K GPU FP16)** | 一致 |
+| **Seen-1K Overall R@1** | **`95.15%`** (`R@5 99.86%`) | `95.02%` (`R@5 99.79%`, `+scale 95.07%`) | `-0.13 pp`（基本打平） |
+| **Seen-1K Volume R@1 (TSR ↓)** | **`89.49%`** (`TSR 8.10%`) | `88.84%` (`TSR 8.54%`, `+scale 89.01%`) | `-0.65 pp` |
+| **Seen-1K MicroText R@1** | `88.14%` (`TSR 11.54%`) | **`88.14%` (`TSR 10.90%` 最低)** | **`0.00 pp`** |
+| **Seen-1K `z_vol` 单分支 (Vol)** | `81.96%` (O `87.33%`) | **`84.02%` (O `88.64%`)** | **`+2.06 pp`** |
+| **1-Shot-1K Overall / Vol / Flav** | `90.17% / 75.66% / 92.24%` | **`90.81% / 76.88% / 92.77%`** | **`+0.64 / +1.22 / +0.53 pp`** |
+| **Unseen-40 Overall / Vol / Flav** | `74.70% / 65.28% / 84.46%` | **`76.08% / 66.00% / 86.52%`** | **`+1.38 / +0.72 / +2.06 pp`** |
+| **Unseen-40 Volume TSR ↓ / TwinOnly** | `24.95% / 71.25%` | **`22.97% / 72.33%`（全场最佳）** | **`-1.98 / +1.08 pp`** |
+| **Unseen-40 MicroText (`n=79`)** | **`70.89%`** | `55.70%` | **`-15.19 pp`（唯一短板）** |
+| **`-20%` 水平压扁敏感度 vs `B3'`** | `11.31×` (`drop 0.0147`) | **`13.08×` (`drop 0.0170`)** | 更敏感（`+1.77×`） |
+| **`12%` 俯拍倾斜 sim 跌落 ↓** | `0.0107` | **`0.0097`（全场最低）** | 更稳（`-0.0010`） |
+
+> **选型建议**：
+> - **论文主方案 / 常规产线落地（标题脏、少样本、重视跨簇泛化与工程简洁）**：优先选 **VolDec-V5（纯视觉）**。
+> - **若业务核心痛点集中在“大量全新未见商品，且只能靠角落小数字区分”**：保留 V4 的 **SigLIP 2 + JEPA 联合训练**（注意不能只加 SigLIP 2，否则会损伤 Seen MicroText）。
+
+---
+
+## 二、6 大审稿人防御与因果诊断达成总览（VolDec-V5）
+
+| # | 防御 / 诊断实验 | 说明书预期指标 | VolDec-V5 实测结果 | 指标 JSON | 图表 |
 |---|---|---|---|---|---|
 | 1 | **`±20%` 非等比水平拉伸** | `z_vol` 跌落 `≥ 0.014`（`≥10× B3'`）；`z_series` 平稳水平 | `z_vol` `-20%` 跌落 **`0.0170`（`13.08×` vs `B3'` `0.0013`）**；`z_series` **`max\|Δ\| = 0.0002`**（`0.9569~0.9572` 水平直线） | [`counterfactual_stretch_v4_jepa.json`](1k/metrics/defense/counterfactual_stretch_v4_jepa.json) | [`defense_1`](1k/figures/defense_1_counterfactual_stretch.png) |
-| 2 | **`0% → 12%` 俯拍透视倾斜** | `z_vol` sim 跌落 `< 0.011`；R@1 退化较无 Jitter 显著下降 | **`voldec_v4_jepa` sim 跌落 `0.0097`**（较 `B3'` 降 **65.6%**、较 `v2` 降 **60.6%**）；R@1 跌落：V3-Homog **`-1.50 pp`**（较 `B3'` 降 **64.0%**、较 `v2` 降 **72.7%**），V4-JEPA `-3.83 pp`（Gated `90.00% → 84.83%`） | [`perspective_distortion_v4_jepa.json`](1k/metrics/defense/perspective_distortion_v4_jepa.json) | [`defense_2`](1k/figures/defense_2_perspective_distortion.png) |
+| 2 | **`0% → 12%` 俯拍透视倾斜** | `z_vol` sim 跌落 `< 0.011`；R@1 退化较无 Jitter 显著下降 | **V5 (`voldec_v4_jepa`) sim 跌落 `0.0097`**（较 `B3'` 降 **65.6%**、较 `v2` 降 **60.6%**）；R@1 跌落：V3-Homog **`-1.50 pp`**（较 `B3'` 降 **64.0%**、较 `v2` 降 **72.7%**），V5 `-3.83 pp`（Gated `90.00% → 84.83%`） | [`perspective_distortion_v4_jepa.json`](1k/metrics/defense/perspective_distortion_v4_jepa.json) | [`defense_2`](1k/figures/defense_2_perspective_distortion.png) |
 | 3 | **MicroText 容量数字因果抹除** | 抹除规格字后 `z_detail` 骤降；随机同面积对照波动小 | OCR 定位 `n=164/312` 子集：随机同面积对照 `z_detail` 仅 **`-0.61 pp`**（TwinR@1 `0.00 pp`）；**抹除规格字后 `z_detail` 暴跌 `-14.64 pp`**（`84.76% → 70.12%`），**四角条带抹除暴跌 `-20.13 pp`**（`64.63%`），同时 `z_series Cluster@1` 始终 **`100.00%`** | [`causal_masking_microtext_v4_jepa.json`](1k/metrics/defense/causal_masking_microtext_v4_jepa.json) | [`defense_3`](1k/figures/defense_3_causal_masking.png) |
-| 4 | **`1-Shot-1K` & `Unseen-40` 压力测试** | 1-Shot Vol `≥ 79.5%`；Unseen Vol `≥ 66%` 并降 TSR | **1-Shot**：`VolDec-v3 Homog` **`Vol 79.68%`**（`+4.94 pp` vs `B3`）；`V4-JEPA` `O=90.81% / E=97.65% / V=76.88% / F=92.77%`。<br>**Unseen-40**：`V4-JEPA` **`Vol 66.00%`**、**TSR `22.97%`（全场最低）**、**TwinOnly `72.33%`（最高）**、**AR `67.72%`（最高）** | [`stress_1shot_unseen_v4_jepa.json`](1k/metrics/defense/stress_1shot_unseen_v4_jepa.json) | [`defense_4`](1k/figures/defense_4_stress_1shot_unseen.png) |
+| 4 | **`1-Shot-1K` & `Unseen-40` 压力测试** | 1-Shot Vol `≥ 79.5%`；Unseen Vol `≥ 66%` 并降 TSR | **1-Shot**：`VolDec-v3 Homog` **`Vol 79.68%`**（`+4.94 pp` vs `B3`）；**V5** `O=90.81% / E=97.65% / V=76.88% / F=92.77%`。<br>**Unseen-40**：**V5** **`Vol 66.00%`**、**TSR `22.97%`（全场最低）**、**TwinOnly `72.33%`（最高）**、**AR `67.72%`（最高）** | [`stress_1shot_unseen_v4_jepa.json`](1k/metrics/defense/stress_1shot_unseen_v4_jepa.json) | [`defense_4`](1k/figures/defense_4_stress_1shot_unseen.png) |
 | 5 | **RapidOCR 级联外部基线** | 命中 `31.5%~37.8%`；无字 AR `0.00%`；P50 `>280ms` / P99 `>600ms` | 宽松数字命中 **`33.46%`**（唯一正确 `31.35%`，**严格数字+单位正则仅 `0.77%`**），**无规格词 `Type-AR` `0.00%`（0/24）**；`P50 = 303.27 ms / P99 = 634.82 ms`（Stage-2 GPU FP16 快 **`758× ~ 1,458×`**） | [`ocr_cascade_defense_1k.json`](1k/metrics/defense/ocr_cascade_defense_1k.json) | [`defense_5`](1k/figures/defense_5_ocr_cascade.png) |
 | 6 | **HNSW-768 + GPU FP16 压测** | S1 P50 `<0.1ms` / P99 `<1.4ms`；S2 P50 `<0.5ms`；端到端 `<5ms` | **1K 真实**：S1 `0.068/0.084 ms` + S2 `0.208/0.240 ms` = **`0.276/0.312 ms`**。<br>**10K 模拟**：**`0.431/0.518 ms`**。<br>**72K 全量模拟**：S1 `0.564/0.801 ms` + S2 `0.243/0.484 ms` = **`0.813/1.259 ms`**（远低于 5 ms 红线） | [`latency_benchmark_v4_jepa.json`](1k/metrics/defense/latency_benchmark_v4_jepa.json) | [`defense_6`](1k/figures/defense_6_latency_benchmark.png) |
 
 ---
 
-## 二、实验 1：`±20%` 非等比水平拉伸反事实测试（物理几何与外观解耦）
+## 三、实验 1：`±20%` 非等比水平拉伸反事实测试（物理几何与外观解耦）
 
 对 600 张 Volume-Confused 实拍图施加 `-20%, -10%, 0%, +10%, +20%` 水平宽幅拉伸（脚本：[`eval_counterfactual_stretch.py`](../scripts/eval_counterfactual_stretch.py)）：
 
@@ -28,15 +54,15 @@
 | `b3p_forced_resize` | `0.8312 → 0.8325 → 0.8328` | `0.0013` | `1.00×` | `0.0005` (`0.9525~0.9530`) |
 | `voldec_v2_nocd_diff` | `0.8526 → 0.8621 → 0.8639` | `0.0095` | `7.31×` | `0.0003` (`0.9586~0.9590`) |
 | `voldec_v3_homog_diff1k` | `0.8708 → 0.8768 → 0.8796` | `0.0060` | `4.62×` | `0.0004` (`0.9580~0.9585`) |
-| **`voldec_v4_jepa`** | **`0.8545 → 0.8715 → 0.8721`** | **`0.0170` (`≥ 0.014`!)** | **`13.08×` (`≥ 10×`!)** | **`0.0002` (`0.9569~0.9572`)** |
+| **VolDec-V5 (`voldec_v4_jepa`)** | **`0.8545 → 0.8715 → 0.8721`** | **`0.0170` (`≥ 0.014`!)** | **`13.08×` (`≥ 10×`!)** | **`0.0002` (`0.9569~0.9572`)** |
 
-> **诚实说明**：`voldec_v4_jepa` 在 `-20%` 压缩形变下展现出极陡几何敏感度（**`13.08×`**），同时 `z_series` 在整个 `[-20%, +20%]` 区间保持近乎完全水平（**`max|Δ| = 0.0002`**，均值 `0.9571`），用实证数据坐实几何与全局外观解耦。在 `+20%` 拉伸侧，`voldec_v4_jepa` 基本走平（`+0.0006`）；此前带 SigLIP 2 的 `voldec_v4_full` 在 `+20%` 侧曾出现 `-0.0021` 的轻微对称回落。
+> **诚实说明**：VolDec-V5 (`voldec_v4_jepa`) 在 `-20%` 压缩形变下展现出极陡几何敏感度（**`13.08×`**），同时 `z_series` 在整个 `[-20%, +20%]` 区间保持近乎完全水平（**`max|Δ| = 0.0002`**，均值 `0.9571`），用实证数据坐实几何与全局外观解耦。在 `+20%` 拉伸侧，V5 基本走平（`+0.0006`）；此前带 SigLIP 2 的 **VolDec-V4** (`voldec_v4_full`) 在 `+20%` 侧曾出现 `-0.0021` 的轻微对称回落。
 
 ![实验 1：±20% 非等比拉伸反事实测试](1k/figures/defense_1_counterfactual_stretch.png)
 
 ---
 
-## 三、实验 2：`0% → 12%` 俯拍透视倾斜诊断（视角鲁棒性）
+## 四、实验 2：`0% → 12%` 俯拍透视倾斜诊断（视角鲁棒性）
 
 在同一批 600 张 Volume 实拍图上施加确定性梯形俯拍透视倾斜（脚本：[`eval_perspective_distortion.py`](../scripts/eval_perspective_distortion.py)）：
 
@@ -45,21 +71,21 @@
 | `b3p_forced_resize` (无 Jitter) | `0.8325 → 0.8245 → 0.8165 → 0.8043` | `0.0282` | `0.0% / -14.6%` | `86.67% → 82.50%` (`-4.17 pp`) |
 | `voldec_v2_nocd_diff` (无 Jitter) | `0.8621 → 0.8552 → 0.8461 → 0.8375` | `0.0246` | `12.8% / 0.0%` | `86.00% → 80.50%` (`-5.50 pp`) |
 | `voldec_v3_homog_diff1k` (有 Jitter) | `0.8768 → 0.8718 → 0.8652 → 0.8602` | `0.0166` | `41.1% / 32.5%` | `85.33% → 83.83%` (**`-1.50 pp`**, 降 **64.0% / 72.7%**) |
-| **`voldec_v4_jepa` (RoPE+Jitter)** | **`0.8715 → 0.8685 → 0.8675 → 0.8618`** | **`0.0097` (`< 0.011`!)** | **`65.6% / 60.6%`** | `83.83% → 80.00%` (`-3.83 pp`, Gated: `90.00% → 84.83%`) |
+| **VolDec-V5 (`voldec_v4_jepa`, RoPE+Jitter)** | **`0.8715 → 0.8685 → 0.8675 → 0.8618`** | **`0.0097` (`< 0.011`!)** | **`65.6% / 60.6%`** | `83.83% → 80.00%` (`-3.83 pp`, Gated: `90.00% → 84.83%`) |
 
-> **关键亮点**：Homography Jitter 在 V3（`R@1` 退化减少 **64.0%~72.7%**）与 V4-JEPA（`sim` 退化减少 **65.6%** 至 **`0.0097`**）上同时验证了透视不变表征的显著增益。
+> **关键亮点**：Homography Jitter 在 V3（`R@1` 退化减少 **64.0%~72.7%**）与 **VolDec-V5**（`sim` 退化减少 **65.6%** 至 **`0.0097`**）上同时验证了透视不变表征的显著增益。
 
 ![实验 2：0%→12% 俯拍透视倾斜诊断](1k/figures/defense_2_perspective_distortion.png)
 
 ---
 
-## 四、实验 3：MicroText 容量数字局部抹除因果测试（防“偷看作弊”）
+## 五、实验 3：MicroText 容量数字局部抹除因果测试（防“偷看作弊”）
 
 在全量 **`312` 张 `Type-MicroText`**（33 SKU / 11 簇）实拍图上，使用 RapidOCR 精确定位含数字/规格的矩形框（共定位到 **`n = 164` 张**，平均抹除面积 **`13.67%`**），用局部边缘中位色无痕填充抹除（脚本：[`eval_causal_masking.py`](../scripts/eval_causal_masking.py)）：
 
 ### 严格 OCR 定位子集（`n = 164`）四组因果对照
 
-| 实验条件 | `z_detail` R@1 / TwinR@1 (`ΔR@1`) | `z_vol` R@1 (`ΔR@1`) | `z_series` R@1 / **Cluster@1** (`Δsim`) | Gated V4 R@1 (`ΔR@1`) |
+| 实验条件 | `z_detail` R@1 / TwinR@1 (`ΔR@1`) | `z_vol` R@1 (`ΔR@1`) | `z_series` R@1 / **Cluster@1** (`Δsim`) | Gated V5 R@1 (`ΔR@1`) |
 |---|---:|---:|---:|---:|
 | `original`（原图） | `84.76% / 85.98%` (—) | `74.39%` (—) | `63.41%` / **`100.00%`** (—) | `85.37%` (—) |
 | `matched_area_random_control`（同面积随机对照） | `84.15% / 85.98%` (**`-0.61 pp`**, Twin `0.00`) | `73.78%` (`-0.61 pp`) | `61.59%` / **`100.00%`** (`-0.0024`) | `86.59%` (`+1.22 pp`) |
@@ -75,21 +101,21 @@
 
 ---
 
-## 五、实验 4：`1-Shot-1K` 冷启动与 `Unseen-40-Cluster` 泛化（压力切片）
+## 六、实验 4：`1-Shot-1K` 冷启动与 `Unseen-40-Cluster` 泛化（压力切片）
 
 脚本：[`eval_voldec_v4_suite.py`](../scripts/eval_voldec_v4_suite.py) `--splits 1shot,unseen`：
 
-### 5.1 `1-Shot-1K` 冷启动（每 SKU 仅 1 张真实训练图，`8,559` 查询）
+### 6.1 `1-Shot-1K` 冷启动（每 SKU 仅 1 张真实训练图，`8,559` 查询）
 
 | 方法 | Overall R@1 | Easy-500 | Flavor-250 | **Volume-250 R@1 (TSR)** | TwinOnly | Type-AR | MicroText |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | `b3_single` | `87.71%` | `93.89%` | `89.87%` | `74.74% (18.39%)` | `78.77%` | `74.49%` | **`76.28%`** |
 | `b3p_resize` | `90.27%` | `97.07%` | `92.15%` | `76.49% (19.88%)` | `78.63%` | `76.98%` | `73.40%` |
 | **`v3_homog`** | **`91.54%`** | `97.20%` | **`93.51%`** | **`79.68% (17.34%)`** | **`81.92%`** | **`80.98%`** | `71.47%` |
-| `v4_siglip_jepa` | `90.17%` | `97.30%` | `92.24%` | `75.66% (18.56%)` | `78.98%` | `76.27%` | `71.79%` |
-| **`v4_jepa` (纯视觉)** | `90.81%` | **`97.65%`** | `92.77%` | `76.88% (19.70%)` | `78.90%` | `77.79%` | `71.15%` |
+| V4 (`v4_siglip_jepa`) | `90.17%` | `97.30%` | `92.24%` | `75.66% (18.56%)` | `78.98%` | `76.27%` | `71.79%` |
+| **V5 (`v4_jepa`, 纯视觉)** | `90.81%` | **`97.65%`** | `92.77%` | `76.88% (19.70%)` | `78.90%` | `77.79%` | `71.15%` |
 
-### 5.2 `Unseen-40-Cluster` 未见簇泛化（20 Vol + 20 Flav，`1,087` 查询 vs `1,000` 图库）
+### 6.2 `Unseen-40-Cluster` 未见簇泛化（20 Vol + 20 Flav，`1,087` 查询 vs `1,000` 图库）
 
 | 方法 | Overall R@1 | Unseen Flav | **Unseen Vol R@1 (TSR ↓)** | Vol TwinOnly | Vol AR | Vol MicroText |
 |---|---:|---:|---:|---:|---:|---:|
@@ -99,16 +125,16 @@
 | `b3p_resize` | `75.53%` | `85.58%` | `65.82% (26.40%)` | `69.26%` | `65.82%` | `65.82%` |
 | `v3_homog` | `76.45%` | `87.45%` | `65.82% (26.22%)` | `70.16%` | `65.19%` | `69.62%` |
 | `v3_diff1k` | `76.17%` | `86.33%` | **`66.37%`** `(26.76%)` | `70.71%` | `66.46%` | `65.82%` |
-| `v4_siglip_jepa` | `74.70%` | `84.46%` | `65.28% (24.95%)` | `71.25%` | `64.35%` | **`70.89%`** |
-| **`v4_jepa` (纯视觉)** | `76.08%` | `86.52%` | **`66.00% (`**`22.97%`**`)`** | **`72.33%`** | **`67.72%`** | `55.70%` |
+| V4 (`v4_siglip_jepa`) | `74.70%` | `84.46%` | `65.28% (24.95%)` | `71.25%` | `64.35%` | **`70.89%`** |
+| **V5 (`v4_jepa`, 纯视觉)** | `76.08%` | `86.52%` | **`66.00% (`**`22.97%`**`)`** | **`72.33%`** | **`67.72%`** | `55.70%` |
 
-> **诚实观察**：移除 SigLIP 2 并加入 `ARRoPE` 残差恒等初始化后，纯视觉 `v4_jepa` 在两项压力测试上全面优于 `v4_siglip_jepa`（1-Shot Overall `+0.64 pp` / Vol `+1.22 pp`，Unseen-40 Overall `+1.38 pp` / Vol `+0.72 pp` / TSR **`22.97%`** 全场最低 / TwinOnly **`72.33%`** 最高）。但诚实指出两处仍待改进点：(1) 1-Shot 下 `v3_homog`（`79.68%`）仍高于从零训练 `ARRoPE` 的 `v4_jepa`（`76.88%`）；(2) Unseen-40 上 `v4_jepa` 的 `MicroText`（`n=79`）为 `55.70%`，低于 `v4_siglip_jepa`（`70.89%`）和 `v3_homog`（`69.62%`）。
+> **诚实观察**：移除 SigLIP 2 并加入 `ARRoPE` 残差恒等初始化后，**VolDec-V5**（`v4_jepa`）在两项压力测试上全面优于 **VolDec-V4**（1-Shot Overall `+0.64 pp` / Vol `+1.22 pp`，Unseen-40 Overall `+1.38 pp` / Vol `+0.72 pp` / TSR **`22.97%`** 全场最低 / TwinOnly **`72.33%`** 最高）。但诚实指出两处仍待改进点：(1) 1-Shot 下 `v3_homog`（`79.68%`）仍高于从零训练 `ARRoPE` 的 V5（`76.88%`）；(2) Unseen-40 上 V5 的 `MicroText`（`n=79`）为 `55.70%`，低于 V4（`70.89%`）和 `v3_homog`（`69.62%`）。
 
 ![实验 4：1-Shot-1K 冷启动与 Unseen-40-Cluster 泛化](1k/figures/defense_4_stress_1shot_unseen.png)
 
 ---
 
-## 六、实验 5：RapidOCR（PP-OCRv4）级联硬匹配外部基线（Defense 1）
+## 七、实验 5：RapidOCR（PP-OCRv4）级联硬匹配外部基线（Defense 1）
 
 在 `520` 张分层 Volume 实拍图（含 **`24` 张无规格词 `Type-AR`**）上运行 RapidOCR 并正则匹配（脚本：[`eval_ocr_cascade.py`](../scripts/eval_ocr_cascade.py)）：
 
@@ -116,21 +142,21 @@
 - **宽松规格数字命中率**：**`33.46%`**（唯一正确仅 **`31.35%`**，**`68.65%` 缺失或歧义**）；`Type-AR` `34.29%`、`Type-MicroText` `27.94%`。
 - **严格 `数字 + 单位` 正则命中率**：仅 **`0.77%`（4/520）**！
 - **无规格词 `Type-AR` 命中率**：**`0.00%`（0/24）**。
-- 级联估计 `Volume R@1`：**`78.06%`**（远低于 VolDec 纯视觉 `88.84%`）。
-- **延迟**：**`P50 = 303.27 ms / P95 = 450.37 ms / P99 = 634.82 ms`**；对比 VolDec Stage-2 GPU FP16（`0.400 ms` 含拷入 → **`758×`**；`0.208 ms` 预加载 → **`1,458×`**）。
+- 级联估计 `Volume R@1`：**`78.06%`**（远低于 VolDec-V5 纯视觉 `88.84%`）。
+- **延迟**：**`P50 = 303.27 ms / P95 = 450.37 ms / P99 = 634.82 ms`**；对比 VolDec-V5 Stage-2 GPU FP16（`0.400 ms` 含拷入 → **`758×`**；`0.208 ms` 预加载 → **`1,458×`**）。
 
 ![实验 5：RapidOCR 级联基线失效模式与延迟对比](1k/figures/defense_5_ocr_cascade.png)
 
 ---
 
-## 七、实验 6：两阶段 HNSW-768 + GPU FP16 内存重排延迟压测（Defense 2）
+## 八、实验 6：两阶段 HNSW-768 + GPU FP16 内存重排延迟压测（Defense 2）
 
-精确采用 VolDec-V4 维度（`768-d z_series`, `256-d z_vol`, `64×128-d z_detail`），HNSW 参数 `M=16, efConstruction=200, efSearch=64`（脚本：[`benchmark_latency.py`](../scripts/benchmark_latency.py)）：
+精确采用 VolDec-V5/V4 维度（`768-d z_series`, `256-d z_vol`, `64×128-d z_detail`），HNSW 参数 `M=16, efConstruction=200, efSearch=64`（脚本：[`benchmark_latency.py`](../scripts/benchmark_latency.py)）：
 
 | 图库规模 | Top-K | 后端 / 精度 | Stage-1 HNSW P50 / P99 | Stage-2 重排 P50 / P99 | **端到端总耗时 P50 / P99** | GPU FP16 载荷 |
 |---:|---:|---|---:|---:|---:|---:|
-| `1,000` (真实 `v4_jepa`) | `30` | GPU FP16 | `0.064 / 0.082 ms` | `0.189 / 0.231 ms` | **`0.253 / 0.304 ms`** | `16.1 MB` |
-| `1,000` (真实 `v4_jepa`) | `50` | GPU FP16 | **`0.068 / 0.084 ms`** | **`0.208 / 0.240 ms`** | **`0.276 / 0.312 ms`** | `16.1 MB` |
+| `1,000` (真实 V5 / `v4_jepa`) | `30` | GPU FP16 | `0.064 / 0.082 ms` | `0.189 / 0.231 ms` | **`0.253 / 0.304 ms`** | `16.1 MB` |
+| `1,000` (真实 V5 / `v4_jepa`) | `50` | GPU FP16 | **`0.068 / 0.084 ms`** | **`0.208 / 0.240 ms`** | **`0.276 / 0.312 ms`** | `16.1 MB` |
 | `10,000` (模拟) | `30` | GPU FP16 | `0.240 / 0.304 ms` | `0.251 / 0.327 ms` | **`0.496 / 0.604 ms`** | `161.1 MB` |
 | `10,000` (模拟) | `50` | GPU FP16 | `0.224 / 0.288 ms` | `0.201 / 0.249 ms` | **`0.431 / 0.518 ms`** | `161.1 MB` |
 | `72,000` (全量模拟) | `30` | GPU FP16 | `0.562 / 0.967 ms` | `0.241 / 0.548 ms` | **`0.807 / 1.597 ms`** | `1.16 GB` |
