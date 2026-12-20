@@ -1,0 +1,211 @@
+"""VolDec-V4 (Homologous SigLIP 2-384 Backbone): Pure-Vision Three-Branch Encoder.
+
+Replaces Cat2Real-DINOv3-384 with google/siglip2-base-patch16-384 (SigLIP 2 Image Encoder)
+so that the visual backbone and the training-only SigLIP 2 Text Encoder share the EXACT
+same natively aligned 768-d embedding space and 384x384 (24x24=576 patch) resolution!
+
+CRITICAL DEPLOYMENT GUARANTEE:
+  ZERO text encoder / ZERO JEPA predictor params in trainable_state_dict() -> 0 latency
+  overhead at inference time.
+"""
+
+import math
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from transformers import SiglipVisionModel
+
+from voldec.models.voldec_v2 import LoRALinear
+from voldec.models.voldec_v4 import ARRoPEStripPoolHead, DetailTokenHead
+
+
+class VolDecNetV4SigLIP2(nn.Module):
+    """Homologous SigLIP 2-384 Pure-Vision Three-Branch Image Encoder (~3.77M trainable)."""
+
+    def __init__(
+        self,
+        backbone_name: str = "/datadrive/haoyu/VolDec/models/siglip2-base-patch16-384",
+        lora_last_n: int = 6,
+        lora_rank: int = 16,
+        lora_alpha: float = 32.0,
+        lora_dropout: float = 0.05,
+        series_dim: int = 768,
+        vol_dim: int = 256,
+        detail_dim: int = 128,
+        detail_grid: int = 8,
+        ar_alpha: float = 0.10,
+        use_ar_meta: bool = True,
+    ):
+        super().__init__()
+        self.backbone_name = backbone_name
+        self.lora_last_n = lora_last_n
+        self.series_dim = series_dim
+        self.vol_dim = vol_dim
+        self.detail_dim = detail_dim
+        self.detail_grid = detail_grid
+        self.ar_alpha = ar_alpha
+        self.use_ar_meta = use_ar_meta
+
+        self.backbone = SiglipVisionModel.from_pretrained(backbone_name, local_files_only=True)
+        cfg = self.backbone.config
+        self.hidden_dim = cfg.hidden_size  # 768
+        self.patch_size = cfg.patch_size   # 16
+        assert series_dim == self.hidden_dim, f"Expected series_dim={self.hidden_dim}, got {series_dim}"
+
+        # Freeze 100% of base SigLIP 2 vision weights
+        for p in self.backbone.parameters():
+            p.requires_grad = False
+
+        # Inject LoRA into self_attn.{q_proj, k_proj, v_proj, out_proj} of last N layers
+        if lora_last_n > 0:
+            layers = self.backbone.vision_model.encoder.layers
+            for blk in layers[-lora_last_n:]:
+                attn = blk.self_attn
+                for proj_name in ("q_proj", "k_proj", "v_proj", "out_proj"):
+                    if hasattr(attn, proj_name):
+                        base_lin = getattr(attn, proj_name)
+                        setattr(attn, proj_name, LoRALinear(base_lin, rank=lora_rank, alpha=lora_alpha, dropout=lora_dropout))
+
+        # Branch 1: zero-init residual adapter on native SigLIP 2 pooler_output (preserves VLM alignment at ep 0!)
+        self.series_adapter = nn.Sequential(
+            nn.LayerNorm(self.hidden_dim),
+            nn.Linear(self.hidden_dim, 512),
+            nn.GELU(),
+            nn.Dropout(0.1),
+            nn.Linear(512, series_dim),
+        )
+        nn.init.zeros_(self.series_adapter[-1].weight)
+        nn.init.zeros_(self.series_adapter[-1].bias)
+
+        # Branch 2: z_vol (256-d = 224-d residual 2D AR-RoPE + StripPool + 32-d Fourier-AR)
+        self.vol_head = ARRoPEStripPoolHead(
+            hidden_dim=self.hidden_dim,
+            out_dim=vol_dim,
+            rope_dim=vol_dim - 32,
+            ar_dim=32,
+            meta_dim=4,
+            ar_alpha=ar_alpha,
+            use_ar_meta=use_ar_meta,
+        )
+        # Branch 3: z_detail (64 x 128-d for ColBERT MaxSim)
+        self.detail_head = DetailTokenHead(
+            hidden_dim=self.hidden_dim,
+            out_dim=detail_dim,
+            detail_grid=detail_grid,
+        )
+
+    def trainable_state_dict(self):
+        return {k: v.detach().cpu() for k, v in self.named_parameters() if v.requires_grad}
+
+    def load_trainable_state_dict(self, state: dict):
+        own = dict(self.named_parameters())
+        missing = 0
+        for k, v in state.items():
+            if k in own:
+                own[k].data.copy_(v.to(own[k].device))
+            else:
+                missing += 1
+        if missing:
+            raise RuntimeError(f"Unmatched keys when loading trainable state: {missing}")
+
+    def extract_tokens(
+        self,
+        pixel_values: torch.Tensor,
+        bool_masked_pos: torch.Tensor | None = None,
+        mask_token: torch.Tensor | None = None,
+    ):
+        """Split-forward: frozen prefix under no_grad(), LoRA suffix with grad checkpointing.
+        Returns (pooler_output (B, 768), patch_tokens (B, 576, 768)).
+        """
+        vm = self.backbone.vision_model
+        emb = vm.embeddings
+        layers = vm.encoder.layers
+        n_lora = self.lora_last_n
+        split_idx = len(layers) - n_lora if n_lora > 0 else len(layers)
+
+        with torch.no_grad():
+            target_dtype = emb.patch_embedding.weight.dtype
+            pv = pixel_values.to(dtype=target_dtype)
+            patch_embeds = emb.patch_embedding(pv).flatten(2).transpose(1, 2)  # (B, 576, 768)
+            if bool_masked_pos is not None:
+                if mask_token is None:
+                    mt = torch.zeros(1, 1, patch_embeds.shape[-1], device=patch_embeds.device, dtype=patch_embeds.dtype)
+                else:
+                    mt = mask_token.to(device=patch_embeds.device, dtype=patch_embeds.dtype)
+                patch_embeds = torch.where(bool_masked_pos.unsqueeze(-1), mt, patch_embeds)
+            hidden = patch_embeds + emb.position_embedding(emb.position_ids)
+            for layer_module in layers[:split_idx]:
+                hidden = layer_module(hidden, attention_mask=None)
+
+        if n_lora > 0:
+            hidden = hidden.detach()
+            use_ckpt = self.training and torch.is_grad_enabled()
+            for layer_module in layers[split_idx:]:
+                if use_ckpt:
+                    def _run_blk(h_in, mod=layer_module):
+                        return mod(h_in, attention_mask=None)
+                    hidden = torch.utils.checkpoint.checkpoint(_run_blk, hidden, use_reentrant=False)
+                else:
+                    hidden = layer_module(hidden, attention_mask=None)
+
+        patch_toks = vm.post_layernorm(hidden)
+        pooler = vm.head(patch_toks) if vm.use_head else patch_toks.mean(dim=1)
+        return pooler, patch_toks
+
+    def encode_series(self, x_resize: torch.Tensor) -> torch.Tensor:
+        pooler, _ = self.extract_tokens(x_resize)
+        p_f = pooler.float()
+        return F.normalize(p_f + self.series_adapter(p_f), dim=-1)
+
+    def encode_vol_and_detail(
+        self,
+        x_letterbox: torch.Tensor,
+        patch_mask: torch.Tensor,
+        geo_meta: torch.Tensor,
+        return_raw_patches: bool = False,
+    ):
+        _, patch_toks = self.extract_tokens(x_letterbox)
+        g_in = int(round(math.sqrt(patch_toks.shape[1])))
+        pm = (
+            F.interpolate(patch_mask.unsqueeze(1).float(), size=(g_in, g_in), mode="nearest").squeeze(1)
+            if (patch_mask.shape[1] != g_in or patch_mask.shape[2] != g_in)
+            else patch_mask.float()
+        )
+        z_vol = self.vol_head(patch_toks, pm, geo_meta)
+        z_det, det_mask = self.detail_head(patch_toks, pm)
+        if return_raw_patches:
+            return z_vol, z_det, det_mask, patch_toks
+        return z_vol, z_det, det_mask
+
+    def forward(
+        self,
+        x_resize: torch.Tensor,
+        x_vol: torch.Tensor,
+        patch_mask: torch.Tensor,
+        geo_meta: torch.Tensor,
+        x_detail: torch.Tensor | None = None,
+        return_raw_patches: bool = False,
+    ):
+        z_series = self.encode_series(x_resize)
+        if x_detail is None:
+            out_vd = self.encode_vol_and_detail(x_vol, patch_mask, geo_meta, return_raw_patches=return_raw_patches)
+            if return_raw_patches:
+                z_vol, z_det, det_mask, raw_pt = out_vd
+                return {"z_series": z_series, "z_vol": z_vol, "z_detail": z_det, "det_mask": det_mask, "raw_patches": raw_pt}
+            z_vol, z_det, det_mask = out_vd
+            return {"z_series": z_series, "z_vol": z_vol, "z_detail": z_det, "det_mask": det_mask}
+
+        _, pt_vol = self.extract_tokens(x_vol)
+        g_in = int(round(math.sqrt(pt_vol.shape[1])))
+        pm = (
+            F.interpolate(patch_mask.unsqueeze(1).float(), size=(g_in, g_in), mode="nearest").squeeze(1)
+            if (patch_mask.shape[1] != g_in or patch_mask.shape[2] != g_in)
+            else patch_mask.float()
+        )
+        z_vol = self.vol_head(pt_vol, pm, geo_meta)
+        _, pt_det = self.extract_tokens(x_detail)
+        z_det, det_mask = self.detail_head(pt_det, pm)
+        res = {"z_series": z_series, "z_vol": z_vol, "z_detail": z_det, "det_mask": det_mask}
+        if return_raw_patches:
+            res["raw_patches"] = pt_det
+        return res

@@ -38,6 +38,7 @@ from voldec.models.jepa_aux import LatentJEPAPredictor, sample_jepa_block_mask
 from voldec.models.siglip2_aux import SigLIP2TextAuxiliary, build_sku_text_prompt
 from voldec.models.voldec_net import decorrelation_loss, maxsim_score_matrix, patch_detail_infonce, supcon_loss
 from voldec.models.voldec_v4 import VolDecNetV4
+from voldec.models.voldec_v4_siglip2 import VolDecNetV4SigLIP2
 from voldec.rerank.gated_reranker import ScalePrior, gated_rerank_v4, tune_reranker_params_v4
 
 
@@ -63,6 +64,8 @@ class VolDecV4Dataset(Dataset):
         sku_to_idx: dict | None = None,
         cluster_to_idx: dict | None = None,
         route_to_idx: dict | None = None,
+        norm_mean: tuple = (0.485, 0.456, 0.406),
+        norm_std: tuple = (0.229, 0.224, 0.225),
     ):
         self.records = records
         self.size = size
@@ -77,8 +80,8 @@ class VolDecV4Dataset(Dataset):
         self.cluster_to_idx = cluster_to_idx or {}
         self.route_to_idx = route_to_idx or {}
 
-        self.norm = make_normalize()
-        self.series_aug = make_series_train_aug(size) if is_train else None
+        self.norm = make_normalize(mean=norm_mean, std=norm_std)
+        self.series_aug = make_series_train_aug(size, mean=norm_mean, std=norm_std) if is_train else None
         self.photo_aug = make_vol_photometric_aug() if is_train else None
 
     def __len__(self):
@@ -138,15 +141,20 @@ class VolDecV4Dataset(Dataset):
 
 @torch.inference_mode()
 def extract_features_v4(
-    model: VolDecNetV4,
+    model,
     records: list,
     device,
     size: int = 384,
     patch_size: int = 16,
     letterbox_fill: tuple = (128, 128, 128),
     batch_size: int = 32,
+    norm_mean: tuple = (0.485, 0.456, 0.406),
+    norm_std: tuple = (0.229, 0.224, 0.225),
 ):
-    ds = VolDecV4Dataset(records, size=size, patch_size=patch_size, is_train=False, letterbox_fill=letterbox_fill)
+    ds = VolDecV4Dataset(
+        records, size=size, patch_size=patch_size, is_train=False,
+        letterbox_fill=letterbox_fill, norm_mean=norm_mean, norm_std=norm_std,
+    )
     dl = DataLoader(ds, batch_size=batch_size, shuffle=False, num_workers=6, pin_memory=True)
     zs, zv, zd, dm = [], [], [], []
     amp = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
@@ -198,8 +206,10 @@ def main():
     ap.add_argument("--root", type=Path, default=Path("/datadrive/haoyu/VolDec"))
     ap.add_argument("--run-name", required=True)
     ap.add_argument("--scenario", choices=["seen", "oneshot", "unseen40"], default="seen")
+    ap.add_argument("--backbone-type", choices=["dinov3", "siglip2"], default="dinov3")
     ap.add_argument("--backbone", default="/datadrive/haoyu/VolDec/models/Cat2Real-DINOv3-384")
     ap.add_argument("--siglip-dir", default="/datadrive/haoyu/VolDec/models/siglip2-base-patch16-224")
+    ap.add_argument("--metrics-subdir", default="v4")
     ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--size", type=int, default=384)
     ap.add_argument("--lora-last-n", type=int, default=6)
@@ -238,7 +248,7 @@ def main():
     data_dir = args.root / "data" / "mvp1000"
     out_root = args.root / "results" / "1k"
     ckpt_dir = out_root / "checkpoints" / args.run_name
-    metrics_dir = out_root / "metrics" / "v4" / ("stress" if args.scenario != "seen" else "")
+    metrics_dir = out_root / "metrics" / args.metrics_subdir / ("stress" if args.scenario != "seen" else "")
     ckpt_dir.mkdir(parents=True, exist_ok=True)
     metrics_dir.mkdir(parents=True, exist_ok=True)
 
@@ -324,21 +334,35 @@ def main():
     route_names = ["easy", "flavor", "type_ar", "type_microtext"]
     route_to_idx = {r: i for i, r in enumerate(route_names)}
 
+    is_siglip_bb = (args.backbone_type == "siglip2")
+    norm_mean = (0.5, 0.5, 0.5) if is_siglip_bb else (0.485, 0.456, 0.406)
+    norm_std = (0.5, 0.5, 0.5) if is_siglip_bb else (0.229, 0.224, 0.225)
     print(
-        f"[{args.run_name}] V4 scenario={args.scenario} λ_siglip={args.lambda_siglip} λ_jepa={args.lambda_jepa} "
+        f"[{args.run_name}] V4({args.backbone_type}) scenario={args.scenario} λ_siglip={args.lambda_siglip} λ_jepa={args.lambda_jepa} "
         f"ar_alpha={args.ar_alpha} homog={args.homog_max_warp} fill={args.letterbox_fill} "
         f"diff={args.diff_dir.name if args.diff_dir else 'None'}(max={args.diff_max_per_sku}) "
         f"fit={len(fit_records)} dev={len(dev_records)} val={len(val_records)} device={device}",
         flush=True,
     )
 
-    model = VolDecNetV4(
-        backbone_name=args.backbone,
-        lora_last_n=args.lora_last_n,
-        lora_rank=args.lora_rank,
-        ar_alpha=args.ar_alpha,
-        use_ar_meta=True,
-    ).to(device)
+    if is_siglip_bb:
+        model = VolDecNetV4SigLIP2(
+            backbone_name=args.backbone,
+            lora_last_n=args.lora_last_n,
+            lora_rank=args.lora_rank,
+            ar_alpha=args.ar_alpha,
+            use_ar_meta=True,
+        ).to(device)
+        arch_tag = "voldec_v4_siglip2"
+    else:
+        model = VolDecNetV4(
+            backbone_name=args.backbone,
+            lora_last_n=args.lora_last_n,
+            lora_rank=args.lora_rank,
+            ar_alpha=args.ar_alpha,
+            use_ar_meta=True,
+        ).to(device)
+        arch_tag = "voldec_v4"
     n_train_enc = sum(p.numel() for p in model.parameters() if p.requires_grad)
     print(f"[{args.run_name}] Inference encoder trainable params: {n_train_enc/1e6:.3f}M (0 text / 0 JEPA params)", flush=True)
 
@@ -346,7 +370,7 @@ def main():
     siglip_aux = None
     if args.lambda_siglip > 0.0:
         sku_prompts = [build_sku_text_prompt(sku_meta[s]["sku_name"]) for s in sorted_train_skus]
-        print(f"[{args.run_name}] Encoding {len(sku_prompts)} SKU prompts via SigLIP 2 (sample: '{sku_prompts[0][:80]}')...", flush=True)
+        print(f"[{args.run_name}] Encoding {len(sku_prompts)} SKU prompts via SigLIP 2 (direct_series={is_siglip_bb}, sample: '{sku_prompts[0][:80]}')...", flush=True)
         siglip_aux = SigLIP2TextAuxiliary(
             model_dir=args.siglip_dir,
             sku_prompts=sku_prompts,
@@ -355,6 +379,7 @@ def main():
             vol_dim=model.vol_dim,
             detail_dim=model.detail_dim,
             twin_weight=3.0,
+            direct_series_align=is_siglip_bb,
         ).to(device)
 
     jepa_aux = None
@@ -372,6 +397,7 @@ def main():
         fit_records, size=args.size, patch_size=model.patch_size, is_train=True,
         letterbox_fill=fill_rgb, homog_max_warp=args.homog_max_warp,
         sku_to_idx=sku_to_idx, cluster_to_idx=cluster_to_idx, route_to_idx=route_to_idx,
+        norm_mean=norm_mean, norm_std=norm_std,
     )
     sampler = TwinClusterBatchSampler(
         [r["sku_id"] for r in fit_records],
@@ -451,7 +477,10 @@ def main():
 
                 if jepa_aux is not None:
                     jmask = sample_jepa_block_mask(xd, pm, patch_size=model.patch_size, ratio_min=0.40, ratio_max=0.50)
-                    _, ctx_pt = model.extract_tokens(xd, bool_masked_pos=jmask)
+                    if is_siglip_bb:
+                        _, ctx_pt = model.extract_tokens(xd, bool_masked_pos=jmask, mask_token=jepa_aux.input_mask_token)
+                    else:
+                        _, ctx_pt = model.extract_tokens(xd, bool_masked_pos=jmask)
                     l_jepa = jepa_aux(ctx_pt, out["raw_patches"], jmask, pm)
                     loss = loss + args.lambda_jepa * l_jepa
                     ep_l["jepa"].append(float(l_jepa.item()))
@@ -491,7 +520,7 @@ def main():
 
     torch.save({
         "trainable": enc_state,
-        "arch": "voldec_v4",
+        "arch": arch_tag,
         "args": {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
         "history": history,
     }, ckpt_dir / "best.pt")
@@ -501,8 +530,8 @@ def main():
     print(f"[{args.run_name}] Pure-vision eval on {len(gallery_records)} gallery + {len(val_records)} val...", flush=True)
     g_ids = [r["sku_id"] for r in gallery_records]
     q_ids = [r["sku_id"] for r in val_records]
-    gf = extract_features_v4(model, gallery_records, device, args.size, model.patch_size, fill_rgb)
-    vf = extract_features_v4(model, val_records, device, args.size, model.patch_size, fill_rgb)
+    gf = extract_features_v4(model, gallery_records, device, args.size, model.patch_size, fill_rgb, norm_mean=norm_mean, norm_std=norm_std)
+    vf = extract_features_v4(model, val_records, device, args.size, model.patch_size, fill_rgb, norm_mean=norm_mean, norm_std=norm_std)
 
     vs_sim = vf["z_series"] @ gf["z_series"].T
     vv_sim = vf["z_vol"] @ gf["z_vol"].T
@@ -517,7 +546,7 @@ def main():
 
     # Tune V4 collision-gate ONLY on train-dev (seen, or seen-only subset when --unseen-dev); canonical defaults otherwise
     if len(dev_records) > 0:
-        df_ = extract_features_v4(model, dev_records, device, args.size, model.patch_size, fill_rgb)
+        df_ = extract_features_v4(model, dev_records, device, args.size, model.patch_size, fill_rgb, norm_mean=norm_mean, norm_std=norm_std)
         ds_sim = df_["z_series"] @ gf["z_series"].T
         dv_sim = df_["z_vol"] @ gf["z_vol"].T
         dd_sim = compute_maxsim_chunked(df_["z_detail"], df_["det_mask"], gf["z_detail"], gf["det_mask"], device)
@@ -539,7 +568,8 @@ def main():
     print(f"  v4 reranker cfg={cfg} | mean_eta={float(etas.mean()):.3f}", flush=True)
 
     extra = {
-        "arch": "voldec_v4",
+        "arch": arch_tag,
+        "backbone_type": args.backbone_type,
         "train_sec": round(time.time() - t0, 1),
         "trainable_M": round(n_train_enc / 1e6, 3),
         "zero_aux_at_inference": True,

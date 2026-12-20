@@ -1,0 +1,85 @@
+{
+  "overall": {
+    "n": 8559,
+    "R@1": 93.69,
+    "R@5": 99.73,
+    "mAP": 96.53,
+    "Cluster@1": 97.27,
+    "Cluster@5": 99.85,
+    "TSR": 3.58,
+    "CFPR": 2.73,
+    "TwinOnly_R@1": 93.12,
+    "avg_margin12": 0.1926
+  },
+  "easy": {
+    "n": 3994,
+    "R@1": 97.12,
+    "R@5": 99.75,
+    "mAP": 98.37,
+    "Cluster@1": 97.12,
+    "Cluster@5": 99.75,
+    "TSR": 0.0,
+    "CFPR": 2.88,
+    "TwinOnly_R@1": null,
+    "avg_margin12": 0.2369
+  },
+  "volume": {
+    "n": 2284,
+    "R@1": 85.95,
+    "R@5": 99.56,
+    "mAP": 92.33,
+    "Cluster@1": 96.67,
+    "Cluster@5": 100.0,
+    "TSR": 10.73,
+    "CFPR": 3.33,
+    "TwinOnly_R@1": 88.97,
+    "avg_margin12": 0.1396
+  },
+  "flavor": {
+    "n": 2281,
+    "R@1": 95.44,
+    "R@5": 99.87,
+    "mAP": 97.53,
+    "Cluster@1": 98.11,
+    "Cluster@5": 99.87,
+    "TSR": 2.67,
+    "CFPR": 1.89,
+    "TwinOnly_R@1": 97.28,
+    "avg_margin12": 0.1679
+  },
+  "volume_type_ar": {
+    "n": 1972,
+    "R@1": 86.97,
+    "R@5": 99.59,
+    "mAP": 92.9,
+    "Cluster@1": 96.2,
+    "Cluster@5": 100.0,
+    "TSR": 9.23,
+    "CFPR": 3.8,
+    "TwinOnly_R@1": 90.47,
+    "avg_margin12": 0.1492
+  },
+  "volume_type_microtext": {
+    "n": 312,
+    "R@1": 79.49,
+    "R@5": 99.36,
+    "mAP": 88.73,
+    "Cluster@1": 99.68,
+    "Cluster@5": 100.0,
+    "TSR": 20.19,
+    "CFPR": 0.32,
+    "TwinOnly_R@1": 79.49,
+    "avg_margin12": 0.0783
+  },
+  "meta": {
+    "reranker_scale_cfg": {
+      "w1": 0.3,
+      "w2": 0.7,
+      "tau": 0.06,
+      "beta": 0.06,
+      "lam_scale": 0.04,
+      "top_k": 50,
+      "dev_acc": 94.49
+    }
+  }
+}

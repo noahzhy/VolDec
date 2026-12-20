@@ -1,0 +1,71 @@
+{
+  "overall": {
+    "n": 1087,
+    "R@1": 21.9,
+    "R@5": 52.81,
+    "mAP": 36.04,
+    "Cluster@1": 37.07,
+    "Cluster@5": 72.31,
+    "TSR": 15.18,
+    "CFPR": 62.93,
+    "TwinOnly_R@1": 53.54,
+    "avg_margin12": 0.0186
+  },
+  "easy": {
+    "n": 0
+  },
+  "volume": {
+    "n": 553,
+    "R@1": 23.87,
+    "R@5": 57.14,
+    "mAP": 38.83,
+    "Cluster@1": 45.03,
+    "Cluster@5": 78.12,
+    "TSR": 21.16,
+    "CFPR": 54.97,
+    "TwinOnly_R@1": 50.63,
+    "avg_margin12": 0.0233
+  },
+  "flavor": {
+    "n": 534,
+    "R@1": 19.85,
+    "R@5": 48.31,
+    "mAP": 33.14,
+    "Cluster@1": 28.84,
+    "Cluster@5": 66.29,
+    "TSR": 8.99,
+    "CFPR": 71.16,
+    "TwinOnly_R@1": 56.55,
+    "avg_margin12": 0.0137
+  },
+  "volume_type_ar": {
+    "n": 474,
+    "R@1": 25.95,
+    "R@5": 60.13,
+    "mAP": 41.07,
+    "Cluster@1": 47.68,
+    "Cluster@5": 80.8,
+    "TSR": 21.73,
+    "CFPR": 52.32,
+    "TwinOnly_R@1": 50.84,
+    "avg_margin12": 0.0252
+  },
+  "volume_type_microtext": {
+    "n": 79,
+    "R@1": 11.39,
+    "R@5": 39.24,
+    "mAP": 25.36,
+    "Cluster@1": 29.11,
+    "Cluster@5": 62.03,
+    "TSR": 17.72,
+    "CFPR": 70.89,
+    "TwinOnly_R@1": 49.37,
+    "avg_margin12": 0.012
+  },
+  "meta": {
+    "backbone": "timm/vit_large_patch16_dinov3.lvd1689m",
+    "mode": "letterbox_w255",
+    "pool": "avg_patch",
+    "img_size": 384
+  }
+}

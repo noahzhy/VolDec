@@ -139,6 +139,9 @@ class LatentJEPAPredictor(nn.Module):
 
         self.pred_mask_token = nn.Parameter(torch.zeros(1, 1, pred_dim))
         nn.init.trunc_normal_(self.pred_mask_token, std=0.02)
+        # Training-only input patch mask token for backbones without a native mask_token (e.g., SigLIP 2)
+        self.input_mask_token = nn.Parameter(torch.zeros(1, 1, in_dim))
+        nn.init.trunc_normal_(self.input_mask_token, std=0.02)
 
         enc_layer = nn.TransformerEncoderLayer(
             d_model=pred_dim,

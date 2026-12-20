@@ -1,11 +1,12 @@
 """Download google/siglip2-base-patch16-224 locally for training-only text supervision."""
 
+import argparse
 import os
 from pathlib import Path
 import requests
 import torch
 from huggingface_hub import HfApi, hf_hub_url
-from transformers import AutoTokenizer, Siglip2TextModel, SiglipTextModel
+from transformers import AutoTokenizer, Siglip2TextModel, SiglipTextModel, SiglipVisionModel
 
 
 def download_via_requests(repo_id: str, local_dir: Path):
@@ -55,14 +56,22 @@ def download_via_requests(repo_id: str, local_dir: Path):
 
 
 def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--repo-id", default="google/siglip2-base-patch16-224")
+    ap.add_argument("--local-dir", type=Path, default=None)
+    args = ap.parse_args()
+
     os.environ["HF_HUB_ENABLE_HF_TRANSFER"] = "0"
-    repo_id = "google/siglip2-base-patch16-224"
-    local_dir = Path("/datadrive/haoyu/VolDec/models/siglip2-base-patch16-224")
+    repo_id = args.repo_id
+    if args.local_dir is None:
+        local_dir = Path("/datadrive/haoyu/VolDec/models") / repo_id.split("/")[-1]
+    else:
+        local_dir = args.local_dir
     local_dir.mkdir(parents=True, exist_ok=True)
-    print(f"Downloading {repo_id} -> {local_dir} via HF endpoint={os.environ.get('HF_ENDPOINT', 'default')} ...")
+    print(f"Downloading {repo_id} -> {local_dir} via HF endpoint={os.environ.get('HF_ENDPOINT', 'default')} ...", flush=True)
     download_via_requests(repo_id, local_dir)
 
-    print("Verifying local-only load of SigLIP 2 text encoder + tokenizer...")
+    print("Verifying local-only load of SigLIP 2 text encoder + tokenizer...", flush=True)
     tok = AutoTokenizer.from_pretrained(str(local_dir), local_files_only=True)
     try:
         tm = SiglipTextModel.from_pretrained(str(local_dir), local_files_only=True)
@@ -82,8 +91,23 @@ def main():
         out = tm(**batch)
     emb = torch.nn.functional.normalize(out.pooler_output, dim=-1)
     sim = (emb @ emb.T).numpy()
-    print(f"OK! class={cls_used}, shape={tuple(emb.shape)}, dtype={emb.dtype}")
+    print(f"OK text! class={cls_used}, shape={tuple(emb.shape)}, dtype={emb.dtype}")
     print(f"  cos(350ml lemon, 500ml lemon)={sim[0,1]:.4f}, cos(350ml lemon, 350ml peach)={sim[0,2]:.4f}")
+
+    print("Verifying local-only load of SigLIP 2 vision encoder...", flush=True)
+    vm = SiglipVisionModel.from_pretrained(str(local_dir), local_files_only=True)
+    vm.eval()
+    cfg = vm.config
+    img_sz = cfg.image_size
+    x = torch.randn(1, 3, img_sz, img_sz)
+    with torch.no_grad():
+        vout = vm(pixel_values=x)
+    print(
+        f"OK vision! hidden={cfg.hidden_size}, image_size={img_sz}, patch_size={cfg.patch_size}, "
+        f"layers={cfg.num_hidden_layers}, last_hidden={tuple(vout.last_hidden_state.shape)}, "
+        f"pooler={tuple(vout.pooler_output.shape)}",
+        flush=True,
+    )
 
 
 if __name__ == "__main__":

@@ -1,0 +1,69 @@
+{
+  "overall": {
+    "n": 1087,
+    "R@1": 62.19,
+    "R@5": 93.84,
+    "mAP": 75.74,
+    "Cluster@1": 88.41,
+    "Cluster@5": 97.06,
+    "TSR": 26.22,
+    "CFPR": 11.59,
+    "TwinOnly_R@1": 68.26,
+    "avg_margin12": 0.0323
+  },
+  "easy": {
+    "n": 0
+  },
+  "volume": {
+    "n": 553,
+    "R@1": 55.52,
+    "R@5": 93.85,
+    "mAP": 71.7,
+    "Cluster@1": 89.87,
+    "Cluster@5": 98.73,
+    "TSR": 34.36,
+    "CFPR": 10.13,
+    "TwinOnly_R@1": 60.94,
+    "avg_margin12": 0.0239
+  },
+  "flavor": {
+    "n": 534,
+    "R@1": 69.1,
+    "R@5": 93.82,
+    "mAP": 79.92,
+    "Cluster@1": 86.89,
+    "Cluster@5": 95.32,
+    "TSR": 17.79,
+    "CFPR": 13.11,
+    "TwinOnly_R@1": 75.84,
+    "avg_margin12": 0.0409
+  },
+  "volume_type_ar": {
+    "n": 474,
+    "R@1": 55.7,
+    "R@5": 95.36,
+    "mAP": 72.13,
+    "Cluster@1": 88.61,
+    "Cluster@5": 98.52,
+    "TSR": 32.91,
+    "CFPR": 11.39,
+    "TwinOnly_R@1": 61.81,
+    "avg_margin12": 0.0245
+  },
+  "volume_type_microtext": {
+    "n": 79,
+    "R@1": 54.43,
+    "R@5": 84.81,
+    "mAP": 69.12,
+    "Cluster@1": 97.47,
+    "Cluster@5": 100.0,
+    "TSR": 43.04,
+    "CFPR": 2.53,
+    "TwinOnly_R@1": 55.7,
+    "avg_margin12": 0.0206
+  },
+  "meta": {
+    "backbone": "/datadrive/haoyu/VolDec/models/siglip2-base-patch16-384",
+    "mode": "letterbox"
+  }
+}

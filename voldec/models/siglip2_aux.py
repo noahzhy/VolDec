@@ -48,11 +48,13 @@ class SigLIP2TextAuxiliary(nn.Module):
         twin_weight: float = 3.0,
         text_dim: int = 768,
         batch_size: int = 128,
+        direct_series_align: bool = False,
     ):
         super().__init__()
         self.model_dir = str(model_dir)
         self.twin_weight = float(twin_weight)
         self.text_dim = text_dim
+        self.direct_series_align = bool(direct_series_align)
 
         # Encode all SKU prompts once with frozen SigLIP 2 text encoder, then free VRAM!
         text_embs = self.encode_texts(sku_prompts, model_dir=self.model_dir, device=device, batch_size=batch_size)
@@ -70,6 +72,9 @@ class SigLIP2TextAuxiliary(nn.Module):
             nn.LayerNorm(series_dim),
             nn.Linear(series_dim, self.text_dim),
         )
+        if self.direct_series_align and series_dim == self.text_dim:
+            nn.init.zeros_(self.series_proj[-1].weight)
+            nn.init.zeros_(self.series_proj[-1].bias)
         # Learnable SigLIP temperature & bias
         self.log_scale = nn.Parameter(torch.tensor(math.log(10.0), dtype=torch.float32))
         self.bias = nn.Parameter(torch.tensor(-4.0, dtype=torch.float32))
@@ -141,7 +146,10 @@ class SigLIP2TextAuxiliary(nn.Module):
         m = det_mask.unsqueeze(-1).float()
         d_mean = (z_detail.float() * m).sum(dim=1) / m.sum(dim=1).clamp(min=1.0)
         v_fine = F.normalize(self.fine_proj(torch.cat([z_vol.float(), d_mean], dim=-1)).float(), dim=-1)
-        v_ser = F.normalize(self.series_proj(z_series.float()).float(), dim=-1)
+        if self.direct_series_align and z_series.shape[-1] == self.text_dim:
+            v_ser = F.normalize(z_series.float() + self.series_proj(z_series.float()).float(), dim=-1)
+        else:
+            v_ser = F.normalize(self.series_proj(z_series.float()).float(), dim=-1)
 
         # Unique SKUs inside mini-batch
         uniq_skus, first_idx = torch.unique(sku_labels, return_inverse=True)
