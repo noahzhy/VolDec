@@ -161,3 +161,159 @@ class SigLIP2TextAuxiliary(nn.Module):
         l_fine = self._pairwise_sigmoid_loss(v_fine, txt_emb, sku_labels, uniq_skus, cluster_labels, uniq_clusters)
         l_ser = self._pairwise_sigmoid_loss(v_ser, txt_emb, sku_labels, uniq_skus, cluster_labels, uniq_clusters)
         return l_fine + 0.3 * l_ser
+
+
+def build_dual_granularity_prompts(sorted_train_skus: list[str], sku_meta: dict) -> tuple[list[str], list[str]]:
+    """Build (macro_prompts, diff_prompts) per SKU for Dual-Granularity JEPA-CLIP alignment.
+
+    - macro_prompts: brand/series text with numeric specs stripped, common cluster words emphasized.
+    - diff_prompts : differential spec/flavor phrase unique vs twin-cluster intersection.
+    """
+    from collections import defaultdict
+    by_cl = defaultdict(list)
+    for sid in sorted_train_skus:
+        by_cl[sku_meta[sid]["cluster_id"]].append(sid)
+
+    cl_common = {}
+    for cid, sids in by_cl.items():
+        tok_sets = []
+        for sid in sids:
+            clean = re.sub(r"\s+", " ", (sku_meta[sid]["sku_name"] or "").strip().lower())
+            toks = set(re.findall(r"[a-z]+", _SPEC_RE.sub(" ", clean)))
+            tok_sets.append(toks)
+        if len(tok_sets) >= 2:
+            cl_common[cid] = set.intersection(*tok_sets)
+        else:
+            cl_common[cid] = set()
+
+    macro_prompts, diff_prompts = [], []
+    for sid in sorted_train_skus:
+        cid = sku_meta[sid]["cluster_id"]
+        raw = re.sub(r"\s+", " ", (sku_meta[sid]["sku_name"] or "").strip().lower())
+        specs = list(dict.fromkeys(re.sub(r"\s+", "", m.group(0).lower()) for m in _SPEC_RE.finditer(raw)))
+        no_spec = re.sub(r"\s+", " ", _SPEC_RE.sub(" ", raw)).strip()
+        common = cl_common.get(cid, set())
+
+        # Macro prompt: strip numeric specs, put shared series tokens first
+        ordered_words = [w for w in no_spec.split() if w.strip()]
+        if common:
+            macro_txt = " ".join([w for w in ordered_words if w in common] + [w for w in ordered_words if w not in common][:4])
+        else:
+            macro_txt = no_spec
+        macro_prompts.append(macro_txt or raw)
+
+        # Differential prompt: exact specs + tokens NOT shared across entire twin cluster
+        diff_words = [w for w in re.findall(r"[a-z]+", no_spec) if w not in common]
+        diff_words = list(dict.fromkeys(diff_words))
+        if specs and diff_words:
+            diff_prompts.append(f"spec {' '.join(specs)} | {' '.join(diff_words[:10])}")
+        elif specs:
+            diff_prompts.append(f"spec {' '.join(specs)}")
+        elif diff_words:
+            diff_prompts.append(" ".join(diff_words[:12]))
+        else:
+            diff_prompts.append(build_sku_text_prompt(raw))
+    return macro_prompts, diff_prompts
+
+
+class DualGranularitySigLIP2Aux(nn.Module):
+    """Training-ONLY Dual-Granularity Text Auxiliary with HARD z_vol Isolation.
+
+    - Macro branch : aligns z_series <-> macro_text_emb (cluster-level Pairwise Sigmoid).
+    - Detail branch: 1-head attention pool + masked avg over z_detail <-> diff_text_emb
+                     (SKU-level Pairwise Sigmoid with high twin hard-negative weight=4.0).
+    - ZERO text gradient into vol_head or 'vol' LoRA (does NOT even accept z_vol!).
+    """
+
+    def __init__(
+        self,
+        model_dir: str,
+        macro_prompts: list[str],
+        diff_prompts: list[str],
+        device: torch.device | str = "cpu",
+        series_dim: int = 1024,
+        detail_dim: int = 128,
+        twin_weight: float = 4.0,
+        batch_size: int = 128,
+    ):
+        super().__init__()
+        self.twin_weight = float(twin_weight)
+        macro_emb = SigLIP2TextAuxiliary.encode_texts(macro_prompts, model_dir=str(model_dir), device=device, batch_size=batch_size)
+        diff_emb = SigLIP2TextAuxiliary.encode_texts(diff_prompts, model_dir=str(model_dir), device=device, batch_size=batch_size)
+        self.text_dim = int(macro_emb.shape[1])
+        self.register_buffer("macro_text_emb", macro_emb.cpu(), persistent=True)
+        self.register_buffer("diff_text_emb", diff_emb.cpu(), persistent=True)
+
+        self.series_proj = nn.Sequential(
+            nn.LayerNorm(series_dim),
+            nn.Linear(series_dim, self.text_dim),
+        )
+        if series_dim == self.text_dim:
+            nn.init.zeros_(self.series_proj[-1].weight)
+            nn.init.zeros_(self.series_proj[-1].bias)
+
+        self.det_attn = nn.Linear(detail_dim, 1)
+        self.detail_proj = nn.Sequential(
+            nn.LayerNorm(detail_dim * 2),
+            nn.Linear(detail_dim * 2, 512),
+            nn.GELU(),
+            nn.Linear(512, self.text_dim),
+        )
+        self.log_scale_s = nn.Parameter(torch.tensor(math.log(10.0), dtype=torch.float32))
+        self.bias_s = nn.Parameter(torch.tensor(-4.0, dtype=torch.float32))
+        self.log_scale_d = nn.Parameter(torch.tensor(math.log(10.0), dtype=torch.float32))
+        self.bias_d = nn.Parameter(torch.tensor(-4.0, dtype=torch.float32))
+
+    def _sigmoid_loss(self, vis, txt, pos_mask, hard_neg_mask, log_scale, bias, neg_w):
+        scale = torch.exp(log_scale.clamp(math.log(2.0), math.log(50.0)))
+        logits = scale * (vis @ txt.T) + bias
+        targets = torch.where(pos_mask, 1.0, -1.0)
+        weights = torch.where(hard_neg_mask, neg_w, 1.0)
+        loss_mat = F.softplus(-targets * logits) * weights
+        pf = pos_mask.float()
+        nf = (~pos_mask).float()
+        pos_l = (loss_mat * pf).sum() / pf.sum().clamp(min=1.0)
+        neg_l = (loss_mat * nf * weights).sum() / (nf * weights).sum().clamp(min=1.0)
+        return 0.5 * (pos_l + neg_l)
+
+    def forward(
+        self,
+        z_series: torch.Tensor,
+        z_detail: torch.Tensor,
+        det_mask: torch.Tensor,
+        sku_labels: torch.Tensor,
+        cluster_labels: torch.Tensor,
+        return_parts: bool = False,
+    ):
+        device = z_series.device
+        uniq_skus, first_idx = torch.unique(sku_labels, return_inverse=True)
+        uniq_clusters = torch.zeros_like(uniq_skus)
+        uniq_clusters[first_idx] = cluster_labels
+        u_cpu = uniq_skus.cpu()
+
+        # Macro: z_series <-> macro_text_emb (cluster-level positives)
+        m_txt = self.macro_text_emb[u_cpu].to(device, dtype=torch.float32)
+        if z_series.shape[-1] == self.text_dim:
+            v_ser = F.normalize(z_series.float() + self.series_proj(z_series.float()).float(), dim=-1)
+        else:
+            v_ser = F.normalize(self.series_proj(z_series.float()).float(), dim=-1)
+        same_cl = cluster_labels.unsqueeze(1) == uniq_clusters.unsqueeze(0)
+        l_macro = self._sigmoid_loss(v_ser, m_txt, same_cl, torch.zeros_like(same_cl), self.log_scale_s, self.bias_s, 1.0)
+
+        # Detail: 1-head saliency attention pool + masked avg -> diff_text_emb (SKU-level, hard twins=4.0x)
+        d_txt = self.diff_text_emb[u_cpu].to(device, dtype=torch.float32)
+        zd_f = z_detail.float()
+        dm_f = det_mask.float()
+        d_avg = (zd_f * dm_f.unsqueeze(-1)).sum(dim=1) / dm_f.sum(dim=1, keepdim=True).clamp(min=1.0)
+        attn_logits = self.det_attn(zd_f).squeeze(-1).masked_fill(dm_f <= 0.5, -1e4)
+        attn_w = torch.softmax(attn_logits, dim=-1).unsqueeze(-1)
+        d_att = (zd_f * attn_w).sum(dim=1)
+        v_det = F.normalize(self.detail_proj(torch.cat([d_avg, d_att], dim=-1)).float(), dim=-1)
+
+        same_sku = sku_labels.unsqueeze(1) == uniq_skus.unsqueeze(0)
+        hard_neg = same_cl & (~same_sku)
+        l_diff = self._sigmoid_loss(v_det, d_txt, same_sku, hard_neg, self.log_scale_d, self.bias_d, self.twin_weight)
+
+        if return_parts:
+            return l_macro, l_diff
+        return l_macro, l_diff

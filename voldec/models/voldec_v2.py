@@ -41,6 +41,47 @@ class LoRALinear(nn.Module):
         return self.base(x) + self.lora_b(self.lora_a(self.drop(x))) * self.scale
 
 
+class MultiBranchLoRALinear(nn.Module):
+    """Branch-Specific Low-Rank Adapters over a single frozen base Linear layer.
+
+    Routes gradients strictly to the active branch subspace ('series', 'vol', or 'detail')
+    so macro appearance (Flavor) cannot overwrite geometric or local micro-text subspaces.
+    """
+
+    def __init__(
+        self,
+        base: nn.Linear,
+        branches: tuple[str, ...] = ("series", "vol", "detail"),
+        rank: int = 8,
+        alpha: float = 16.0,
+        dropout: float = 0.05,
+    ):
+        super().__init__()
+        self.base = base
+        for p in self.base.parameters():
+            p.requires_grad = False
+        self.branches = tuple(branches)
+        self.active_branch = self.branches[0]
+        self.bypass = False
+        self.scale = alpha / float(rank)
+        self.drop = nn.Dropout(dropout) if dropout > 0 else nn.Identity()
+        self.lora_a = nn.ModuleDict()
+        self.lora_b = nn.ModuleDict()
+        for br in self.branches:
+            la = nn.Linear(base.in_features, rank, bias=False)
+            lb = nn.Linear(rank, base.out_features, bias=False)
+            nn.init.kaiming_uniform_(la.weight, a=math.sqrt(5))
+            nn.init.zeros_(lb.weight)
+            self.lora_a[br] = la
+            self.lora_b[br] = lb
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if self.bypass:
+            return self.base(x)
+        br = self.active_branch
+        return self.base(x) + self.lora_b[br](self.lora_a[br](self.drop(x))) * self.scale
+
+
 class ARStripPoolHeadV2(nn.Module):
     """Enhanced AR-aware FiLM + Horiz/Vert Mean & Max Strip Pooling + Strong Geo Residual."""
 

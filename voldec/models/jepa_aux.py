@@ -36,6 +36,8 @@ def sample_jepa_block_mask(
     ratio_min: float = 0.40,
     ratio_max: float = 0.50,
     n_blocks: int = 4,
+    causal_patch_mask: torch.Tensor | None = None,
+    causal_max_frac: float = 0.30,
 ) -> torch.Tensor:
     """Sample saliency-biased rectangular block masks covering 40%-50% of VALID patches.
 
@@ -81,6 +83,16 @@ def sample_jepa_block_mask(
         probs = w_flat / w_flat.sum()
 
         mask_b = out[b]
+        if causal_patch_mask is not None:
+            cm_b = (causal_patch_mask[b] > 0.5) & valid_b
+            c_idx = torch.where(cm_b.flatten())[0]
+            if c_idx.numel() > 0:
+                c_cap = max(1, int(round(n_valid * causal_max_frac)))
+                if c_idx.numel() > c_cap:
+                    pick = c_idx[torch.randperm(c_idx.numel(), device=device)[:c_cap]]
+                else:
+                    pick = c_idx
+                mask_b.view(-1)[pick] = True
         attempts = 0
         while int(mask_b.sum().item()) < target_k and attempts < n_blocks * 4:
             attempts += 1

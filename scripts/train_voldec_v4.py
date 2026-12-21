@@ -30,7 +30,10 @@ from voldec.data.sampler import TwinClusterBatchSampler
 from voldec.data.transforms import (
     apply_controlled_homography_jitter,
     apply_vol_texture_dropout,
+    boxes_to_letterbox_patch_mask,
     compute_vol_geo_map,
+    erase_norm_boxes,
+    extract_foreground_bbox,
     letterbox_with_meta,
     make_normalize,
     make_series_train_aug,
@@ -47,7 +50,12 @@ from voldec.models.dual_decoder_aux import (
     LocCaDetailDecoder,
 )
 from voldec.models.jepa_aux import LatentJEPAPredictor, sample_jepa_block_mask
-from voldec.models.siglip2_aux import SigLIP2TextAuxiliary, build_sku_text_prompt
+from voldec.models.siglip2_aux import (
+    DualGranularitySigLIP2Aux,
+    SigLIP2TextAuxiliary,
+    build_dual_granularity_prompts,
+    build_sku_text_prompt,
+)
 from voldec.models.voldec_net import decorrelation_loss, linear_cka, maxsim_score_matrix, patch_detail_infonce, supcon_loss
 from voldec.models.voldec_v4 import VolDecNetV4
 from voldec.models.voldec_v4_siglip2 import VolDecNetV4SigLIP2
@@ -80,6 +88,8 @@ class VolDecV4Dataset(Dataset):
         norm_std: tuple = (0.229, 0.224, 0.225),
         vol_pure_geo: bool = False,
         flavor_hue_protect: bool = False,
+        causal_boxes: dict | None = None,
+        cf_prob: float = 0.0,
     ):
         self.records = records
         self.size = size
@@ -95,6 +105,8 @@ class VolDecV4Dataset(Dataset):
         self.route_to_idx = route_to_idx or {}
         self.vol_pure_geo = bool(vol_pure_geo)
         self.flavor_hue_protect = bool(flavor_hue_protect)
+        self.causal_boxes = causal_boxes or {}
+        self.cf_prob = float(cf_prob)
 
         self.norm = make_normalize(mean=norm_mean, std=norm_std)
         self.series_aug = make_series_train_aug(size, mean=norm_mean, std=norm_std) if is_train else None
@@ -114,7 +126,11 @@ class VolDecV4Dataset(Dataset):
         ser_aug = self.series_aug_flavor if use_hue_safe else self.series_aug
         ph_aug = self.photo_aug_flavor if use_hue_safe else self.photo_aug
 
-        # 1. z_series input (square Resize)
+        # 1. z_series input (square Resize) — record torch RNG state if generating counterfactual pair
+        if self.is_train and self.causal_boxes and self.cf_prob > 0.0:
+            ser_torch_state = torch.get_rng_state()
+        else:
+            ser_torch_state = None
         x_ser = ser_aug(img) if self.is_train else self.norm(img.resize((self.size, self.size), Image.BICUBIC))
 
         # 2. z_detail input (strict crisp full-color Letterbox with neutral gray fill)
@@ -127,10 +143,12 @@ class VolDecV4Dataset(Dataset):
 
         # 3. z_vol input: Homography Jitter (+ optional Pure-Geo contour stem & z_vol-ONLY texture dropout)
         do_homog = self.is_train and self.homog_max_warp > 0.0 and random.random() < self.homog_prob
+        h_seed = random.randint(0, 2**31 - 1) if do_homog else 0
         if self.vol_pure_geo:
             if do_homog:
                 img_v = apply_controlled_homography_jitter(
-                    img, max_warp=self.homog_max_warp, max_rot_deg=self.homog_max_rot
+                    img, max_warp=self.homog_max_warp, max_rot_deg=self.homog_max_rot,
+                    rng=np.random.default_rng(h_seed),
                 )
                 if ph_aug is not None:
                     img_v = ph_aug(img_v)
@@ -155,7 +173,8 @@ class VolDecV4Dataset(Dataset):
             vol_geo_map = np.zeros((1,), dtype=np.float32)
             if do_homog:
                 img_v = apply_controlled_homography_jitter(
-                    img, max_warp=self.homog_max_warp, max_rot_deg=self.homog_max_rot
+                    img, max_warp=self.homog_max_warp, max_rot_deg=self.homog_max_rot,
+                    rng=np.random.default_rng(h_seed),
                 )
                 if ph_aug is not None:
                     img_v = ph_aug(img_v)
@@ -168,6 +187,43 @@ class VolDecV4Dataset(Dataset):
                 x_vol = x_det
                 has_sep = False
             x_vol_clean = x_vol
+
+        # 4. Counterfactual erased pair (x_ser_cf, x_vol_cf) & causal_patch_mask (train-only!)
+        grid = self.size // self.patch_size
+        causal_pm = np.zeros((grid, grid), dtype=bool)
+        has_cf = 0
+        x_ser_cf = x_ser
+        x_vol_cf = x_vol
+        if self.is_train and self.causal_boxes:
+            entry = self.causal_boxes.get(r["sku_id"], {})
+            if is_cat:
+                cat_name = Path(r["path"]).name
+                sb = entry.get("per_cat_spec_boxes", {}).get(cat_name, entry.get("spec_boxes", []))
+            else:
+                sb = entry.get("spec_boxes", [])
+            fb = entry.get("flavor_boxes", [])
+            boxes = list(sb) + list(fb)
+            if boxes:
+                fg_bb = extract_foreground_bbox(img) if is_cat else None
+                causal_pm = boxes_to_letterbox_patch_mask(
+                    img.size, boxes, is_catalog=is_cat, fg_bbox=fg_bb, size=self.size, patch_size=self.patch_size
+                )
+                if self.cf_prob > 0.0 and random.random() < self.cf_prob:
+                    img_cf = erase_norm_boxes(img, boxes, is_catalog=is_cat, fg_bbox=fg_bb, ring_pad=4)
+                    # Deterministic identical crop/jitter for z_series counterfactual
+                    with torch.random.fork_rng(devices=[]):
+                        torch.set_rng_state(ser_torch_state)
+                        x_ser_cf = ser_aug(img_cf)
+                    # Deterministic identical homography warp for z_vol counterfactual
+                    img_v_cf = apply_controlled_homography_jitter(
+                        img_cf, max_warp=self.homog_max_warp, max_rot_deg=self.homog_max_rot,
+                        rng=np.random.default_rng(h_seed),
+                    ) if do_homog else img_cf
+                    canvas_v_cf, _, _ = letterbox_with_meta(
+                        img_v_cf, size=self.size, fill=self.letterbox_fill, patch_size=self.patch_size, tight_white=is_cat
+                    )
+                    x_vol_cf = self.norm(canvas_v_cf)
+                    has_cf = 1
 
         # Mild synthetic jitter on training geo_meta[0] so the 224-d AR-RoPE visual trunk stays sharp
         if self.is_train and self.geo_meta_jitter > 0.0:
@@ -182,6 +238,10 @@ class VolDecV4Dataset(Dataset):
             "x_vol_clean": x_vol_clean,
             "x_detail": x_det if has_sep else x_vol,
             "vol_geo_map": torch.from_numpy(vol_geo_map),
+            "causal_patch_mask": torch.from_numpy(causal_pm),
+            "x_series_cf": x_ser_cf,
+            "x_vol_cf": x_vol_cf,
+            "has_cf": has_cf,
             "geo_meta": torch.from_numpy(gm),
             "patch_mask": torch.from_numpy(patch_mask),
             "is_catalog": int(is_cat),
@@ -299,6 +359,14 @@ def main():
     ap.add_argument("--flavor-hue-protect", action="store_true", help="Exp_Flavor_Replay: zero hue/saturation jitter on flavor SKUs")
     ap.add_argument("--lora-weight-decay", type=float, default=-1.0, help="Optional explicit weight decay override for LoRA params (-1 -> use --weight-decay)")
     ap.add_argument("--eval-scale-prior", action="store_true", help="Evaluate ScalePrior s_scale(q,g) fitted strictly on fit_slice real crops")
+    ap.add_argument("--causal-boxes-json", type=Path, default=None, help="Offline catalog causal boxes JSON (spec_boxes + flavor_boxes)")
+    ap.add_argument("--cf-prob", type=float, default=0.5, help="Probability of generating counterfactual erased pair per sample")
+    ap.add_argument("--lambda-cf-vol", type=float, default=0.0, help="Weight for counterfactual invariance loss 1-cos(z_vol(x), z_vol(x_cf))")
+    ap.add_argument("--lambda-cf-ser", type=float, default=0.0, help="Weight for counterfactual invariance loss 1-cos(z_series(x), z_series(x_cf))")
+    ap.add_argument("--causal-jepa", action="store_true", help="Prioritize causal spec/flavor boxes as JEPA target masks")
+    ap.add_argument("--dual-gran-siglip", action="store_true", help="Use DualGranularitySigLIP2Aux (macro z_series + diff z_detail, ZERO grad to z_vol)")
+    ap.add_argument("--branch-lora", action="store_true", help="Split last-N LoRA into independent series/vol/detail adapters")
+    ap.add_argument("--branch-lora-rank", type=int, default=8, help="Rank per branch adapter when --branch-lora is enabled")
     ap.add_argument("--lambda-vol", type=float, default=1.0)
     ap.add_argument("--lambda-detail", type=float, default=1.0)
     ap.add_argument("--beta-decorr", type=float, default=0.25)
@@ -443,8 +511,9 @@ def main():
     norm_mean = (0.5, 0.5, 0.5) if is_siglip_bb else (0.485, 0.456, 0.406)
     norm_std = (0.5, 0.5, 0.5) if is_siglip_bb else (0.229, 0.224, 0.225)
     print(
-        f"[{args.run_name}] V4({args.backbone_type}) scenario={args.scenario} λ_siglip={args.lambda_siglip} λ_jepa={args.lambda_jepa} "
+        f"[{args.run_name}] V4({args.backbone_type}) scenario={args.scenario} λ_siglip={args.lambda_siglip}(dg={args.dual_gran_siglip}) λ_jepa={args.lambda_jepa}(causal={args.causal_jepa}) "
         f"λ_diff_jepa={args.lambda_diff_jepa}(sz={args.diff_input_size}) λ_dec1={args.lambda_dec1} λ_app={args.lambda_app} λ_dec2={args.lambda_dec2}(ce={not args.dec2_no_ce}) "
+        f"cf_v={args.lambda_cf_vol} cf_s={args.lambda_cf_ser} blora={args.branch_lora}(r={args.branch_lora_rank}) cov={args.beta_decorr} "
         f"pure_geo={args.vol_pure_geo} λ_replay={args.lambda_replay} hue_safe={args.flavor_hue_protect} lora_wd={args.lora_weight_decay} "
         f"shallow={args.unlock_shallow_ln_bias}({args.shallow_layers}) ar_alpha={args.ar_alpha} homog={args.homog_max_warp} fill={args.letterbox_fill} "
         f"diff={args.diff_dir.name if args.diff_dir else 'None'}(max={args.diff_max_per_sku}) "
@@ -463,6 +532,8 @@ def main():
             unlock_shallow_ln_bias=args.unlock_shallow_ln_bias,
             shallow_layers=args.shallow_layers,
             use_contour_stem=args.vol_pure_geo,
+            branch_lora=args.branch_lora,
+            branch_lora_rank=args.branch_lora_rank,
         ).to(device)
         arch_tag = "voldec_v4_siglip2"
     else:
@@ -486,18 +557,31 @@ def main():
     # Training-only auxiliary modules (NEVER saved into inference best.pt!)
     siglip_aux = None
     if args.lambda_siglip > 0.0:
-        sku_prompts = [build_sku_text_prompt(sku_meta[s]["sku_name"]) for s in sorted_train_skus]
-        print(f"[{args.run_name}] Encoding {len(sku_prompts)} SKU prompts via SigLIP 2 (direct_series={is_siglip_bb}, sample: '{sku_prompts[0][:80]}')...", flush=True)
-        siglip_aux = SigLIP2TextAuxiliary(
-            model_dir=args.siglip_dir,
-            sku_prompts=sku_prompts,
-            device=device,
-            series_dim=model.series_dim,
-            vol_dim=model.vol_dim,
-            detail_dim=model.detail_dim,
-            twin_weight=3.0,
-            direct_series_align=is_siglip_bb,
-        ).to(device)
+        if args.dual_gran_siglip:
+            m_prompts, d_prompts = build_dual_granularity_prompts(sorted_train_skus, sku_meta)
+            print(f"[{args.run_name}] Mounting DualGranularitySigLIP2Aux on {len(sorted_train_skus)} SKUs (ZERO grad to z_vol! sample diff='{d_prompts[0][:60]}')...", flush=True)
+            siglip_aux = DualGranularitySigLIP2Aux(
+                model_dir=args.siglip_dir,
+                macro_prompts=m_prompts,
+                diff_prompts=d_prompts,
+                device=device,
+                series_dim=model.series_dim,
+                detail_dim=model.detail_dim,
+                twin_weight=4.0,
+            ).to(device)
+        else:
+            sku_prompts = [build_sku_text_prompt(sku_meta[s]["sku_name"]) for s in sorted_train_skus]
+            print(f"[{args.run_name}] Encoding {len(sku_prompts)} SKU prompts via SigLIP 2 (direct_series={is_siglip_bb}, sample: '{sku_prompts[0][:80]}')...", flush=True)
+            siglip_aux = SigLIP2TextAuxiliary(
+                model_dir=args.siglip_dir,
+                sku_prompts=sku_prompts,
+                device=device,
+                series_dim=model.series_dim,
+                vol_dim=model.vol_dim,
+                detail_dim=model.detail_dim,
+                twin_weight=3.0,
+                direct_series_align=is_siglip_bb,
+            ).to(device)
 
     jepa_aux = None
     if args.lambda_jepa > 0.0:
@@ -584,6 +668,15 @@ def main():
         ).to(device)
         print(f"[{args.run_name}]   LocCa vocab_size={dec2_aux.vocab_size}, text_dim={dec2_aux.text_dim}", flush=True)
 
+    # Strict train-only anti-leakage filter for offline catalog causal boxes
+    train_causal_boxes = None
+    if args.causal_boxes_json is not None and (args.causal_jepa or args.lambda_cf_vol > 0.0 or args.lambda_cf_ser > 0.0):
+        all_cb = json.loads(args.causal_boxes_json.read_text(encoding="utf-8"))["boxes"]
+        allowed_set = set(sorted_train_skus)
+        train_causal_boxes = {sid: all_cb[sid] for sid in sorted_train_skus if sid in all_cb}
+        assert set(train_causal_boxes.keys()).issubset(allowed_set), "Causal boxes leaked non-train SKU!"
+        print(f"[{args.run_name}] Loaded causal boxes strictly for {len(train_causal_boxes)}/{len(sorted_train_skus)} train SKUs (cf_prob={args.cf_prob}, causal_jepa={args.causal_jepa})", flush=True)
+
     ds = VolDecV4Dataset(
         fit_records, size=args.size, patch_size=model.patch_size, is_train=True,
         letterbox_fill=fill_rgb, homog_max_warp=args.homog_max_warp,
@@ -591,6 +684,8 @@ def main():
         norm_mean=norm_mean, norm_std=norm_std,
         vol_pure_geo=args.vol_pure_geo,
         flavor_hue_protect=args.flavor_hue_protect,
+        causal_boxes=train_causal_boxes,
+        cf_prob=args.cf_prob if (args.lambda_cf_vol > 0.0 or args.lambda_cf_ser > 0.0) else 0.0,
     )
     sampler = TwinClusterBatchSampler(
         [r["sku_id"] for r in fit_records],
@@ -691,16 +786,38 @@ def main():
                 loss = l_ser + args.lambda_vol * l_vol + args.beta_decorr * l_dec + args.lambda_detail * l_det
 
                 if siglip_aux is not None:
-                    l_sig = siglip_aux(out["z_series"], out["z_vol"], out["z_detail"], out["det_mask"], ys, yc)
+                    if args.dual_gran_siglip:
+                        l_s_mac, l_s_dif = siglip_aux(out["z_series"], out["z_detail"], out["det_mask"], ys, yc, return_parts=True)
+                        l_sig = l_s_dif + 0.35 * l_s_mac
+                    else:
+                        l_sig = siglip_aux(out["z_series"], out["z_vol"], out["z_detail"], out["det_mask"], ys, yc)
                     loss = loss + args.lambda_siglip * l_sig
                     ep_l["siglip"].append(float(l_sig.item()))
+
+                if (args.lambda_cf_vol > 0.0 or args.lambda_cf_ser > 0.0) and is_siglip_bb:
+                    has_cf = batch["has_cf"].to(device, non_blocking=True)
+                    cf_idx = torch.where(has_cf > 0.5)[0]
+                    if cf_idx.numel() > 0:
+                        if args.lambda_cf_vol > 0.0:
+                            xv_cf = batch["x_vol_cf"][cf_idx.cpu()].to(device, non_blocking=True)
+                            zv_cf = model.encode_vol_only(xv_cf, pm[cf_idx], gm[cf_idx])
+                            l_cf_v = (1.0 - (out["z_vol"][cf_idx].float() * zv_cf.float()).sum(dim=-1)).mean()
+                            loss = loss + args.lambda_cf_vol * l_cf_v
+                            ep_l["cf_v"].append(float(l_cf_v.item()))
+                        if args.lambda_cf_ser > 0.0:
+                            xs_cf = batch["x_series_cf"][cf_idx.cpu()].to(device, non_blocking=True)
+                            zs_cf = model.encode_series(xs_cf)
+                            l_cf_s = (1.0 - (out["z_series"][cf_idx].float() * zs_cf.float()).sum(dim=-1)).mean()
+                            loss = loss + args.lambda_cf_ser * l_cf_s
+                            ep_l["cf_s"].append(float(l_cf_s.item()))
 
                 jmask = None
                 jepa_pred = None
                 if jepa_aux is not None:
-                    jmask = sample_jepa_block_mask(xd, pm, patch_size=model.patch_size, ratio_min=0.40, ratio_max=0.50)
+                    c_pm = batch["causal_patch_mask"].to(device, non_blocking=True) if args.causal_jepa else None
+                    jmask = sample_jepa_block_mask(xd, pm, patch_size=model.patch_size, ratio_min=0.40, ratio_max=0.50, causal_patch_mask=c_pm)
                     if is_siglip_bb:
-                        _, ctx_pt = model.extract_tokens(xd, bool_masked_pos=jmask, mask_token=jepa_aux.input_mask_token)
+                        _, ctx_pt = model.extract_tokens(xd, bool_masked_pos=jmask, mask_token=jepa_aux.input_mask_token, branch="detail")
                     else:
                         _, ctx_pt = model.extract_tokens(xd, bool_masked_pos=jmask)
                     if diff_aux is not None:
@@ -776,12 +893,14 @@ def main():
             ap_s = f", app={np.mean(ep_l['app']):.3f}(g={np.mean(ep_l['app_g']):.2f}/s={np.mean(ep_l['app_s']):.2f})" if "app" in ep_l else ""
             d2_s = f", d2={np.mean(ep_l['dec2']):.3f}(ce={np.mean(ep_l['d2_ce']):.2f}/al={np.mean(ep_l['d2_al']):.2f})" if "dec2" in ep_l else ""
             rp_s = f", rp={np.mean(ep_l['replay']):.3f}" if "replay" in ep_l else ""
+            cfv_s = f", cfv={np.mean(ep_l['cf_v']):.3f}" if "cf_v" in ep_l else ""
+            cfs_s = f", cfs={np.mean(ep_l['cf_s']):.3f}" if "cf_s" in ep_l else ""
             cka_s = f", cka={np.mean(ep_l['cka_sv']):.3f}" if "cka_sv" in ep_l else ""
             print(
                 f"[{args.run_name}] Ep {ep:02d}/{args.epochs} ({time.time()-t0:.0f}s) | "
                 f"loss={np.mean(ep_l['total']):.4f} (ser={np.mean(ep_l['ser']):.3f}, "
                 f"vol={np.mean(ep_l['vol']):.3f}, dec={np.mean(ep_l['dec']):.3f}, "
-                f"det={np.mean(ep_l['det']):.3f}{sig_s}{jepa_s}{dj_s}{d1_s}{ap_s}{d2_s}{rp_s}{cka_s})",
+                f"det={np.mean(ep_l['det']):.3f}{sig_s}{jepa_s}{dj_s}{d1_s}{ap_s}{d2_s}{rp_s}{cfv_s}{cfs_s}{cka_s})",
                 flush=True,
             )
         history.append({"epoch": ep, **{k: round(float(np.mean(v)), 5) for k, v in ep_l.items()}})
@@ -885,6 +1004,14 @@ def main():
         "flavor_hue_protect": bool(args.flavor_hue_protect),
         "lora_weight_decay": float(lora_wd),
         "eval_scale_prior": bool(args.eval_scale_prior),
+        "causal_jepa": bool(args.causal_jepa),
+        "cf_prob": float(args.cf_prob),
+        "lambda_cf_vol": float(args.lambda_cf_vol),
+        "lambda_cf_ser": float(args.lambda_cf_ser),
+        "dual_gran_siglip": bool(args.dual_gran_siglip),
+        "branch_lora": bool(args.branch_lora),
+        "branch_lora_rank": int(args.branch_lora_rank),
+        "beta_decorr": float(args.beta_decorr),
         "diff_input_size": args.diff_input_size if (args.lambda_diff_jepa > 0.0 or args.lambda_dec1 > 0.0 or args.lambda_app > 0.0) else 0,
         "diff_ckpt": str(args.diff_ckpt) if (args.lambda_diff_jepa > 0.0 or args.lambda_dec1 > 0.0 or args.lambda_app > 0.0) else None,
         "init_from": str(args.init_from) if args.init_from else None,

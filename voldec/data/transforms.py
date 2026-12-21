@@ -370,3 +370,93 @@ def apply_perspective_tilt(img: Image.Image, tilt: float = 0.08) -> Image.Image:
     H = cv2.getPerspectiveTransform(src, dst)
     warped = cv2.warpPerspective(arr, H, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
     return Image.fromarray(warped)
+
+
+def _local_ring_median_color(arr: np.ndarray, x0: int, y0: int, x1: int, y1: int, pad: int = 4):
+    h, w, _ = arr.shape
+    ring = []
+    px0, py0 = max(0, x0 - pad), max(0, y0 - pad)
+    px1, py1 = min(w, x1 + pad), min(h, y1 + pad)
+    if py0 < y0:
+        ring.append(arr[py0:y0, px0:px1].reshape(-1, 3))
+    if y1 < py1:
+        ring.append(arr[y1:py1, px0:px1].reshape(-1, 3))
+    if px0 < x0:
+        ring.append(arr[y0:y1, px0:x0].reshape(-1, 3))
+    if x1 < px1:
+        ring.append(arr[y0:y1, x1:px1].reshape(-1, 3))
+    if ring:
+        return np.median(np.concatenate(ring, axis=0), axis=0).astype(np.uint8)
+    return np.median(arr.reshape(-1, 3), axis=0).astype(np.uint8)
+
+
+def map_norm_boxes_to_pixels(img_size_wh: tuple[int, int], norm_boxes: list, is_catalog: bool = False, fg_bbox: tuple | None = None):
+    """Map tight-crop normalized [x0, y0, x1, y1] boxes into image pixel coords."""
+    w, h = img_size_wh
+    if is_catalog and fg_bbox is not None:
+        bx0, by0, bx1, by1 = fg_bbox
+        bw, bh = max(1, bx1 - bx0), max(1, by1 - by0)
+    else:
+        bx0, by0, bw, bh = 0, 0, max(1, w), max(1, h)
+    px_boxes = []
+    for b in norm_boxes:
+        x0 = max(0, min(w - 1, int(round(bx0 + b[0] * bw))))
+        y0 = max(0, min(h - 1, int(round(by0 + b[1] * bh))))
+        x1 = max(x0 + 1, min(w, int(round(bx0 + b[2] * bw))))
+        y1 = max(y0 + 1, min(h, int(round(by0 + b[3] * bh))))
+        px_boxes.append((x0, y0, x1, y1))
+    return px_boxes
+
+
+def erase_norm_boxes(img_rgb: Image.Image, norm_boxes: list, is_catalog: bool = False, fg_bbox: tuple | None = None, ring_pad: int = 4) -> Image.Image:
+    """Erase tight-crop normalized boxes using 4px outer ring median color (seamless counterfactual)."""
+    im = img_rgb.convert("RGB")
+    if not norm_boxes:
+        return im
+    arr = np.asarray(im).copy()
+    h, w, _ = arr.shape
+    if is_catalog and fg_bbox is None:
+        fg_bbox = extract_foreground_bbox(im)
+    for (x0, y0, x1, y1) in map_norm_boxes_to_pixels((w, h), norm_boxes, is_catalog=is_catalog, fg_bbox=fg_bbox):
+        col = _local_ring_median_color(arr, x0, y0, x1, y1, pad=ring_pad)
+        arr[y0:y1, x0:x1] = col
+    return Image.fromarray(arr)
+
+
+def boxes_to_letterbox_patch_mask(
+    img_size_wh: tuple[int, int],
+    norm_boxes: list,
+    is_catalog: bool = False,
+    fg_bbox: tuple | None = None,
+    size: int = 384,
+    patch_size: int = 16,
+) -> np.ndarray:
+    """Convert tight-crop normalized boxes to a (grid, grid) boolean patch mask in Letterbox space."""
+    grid = size // patch_size
+    out = np.zeros((grid, grid), dtype=bool)
+    if not norm_boxes:
+        return out
+    w, h = img_size_wh
+    if is_catalog and fg_bbox is not None:
+        bx0, by0, bx1, by1 = fg_bbox
+        src_w, src_h = max(1, bx1 - bx0), max(1, by1 - by0)
+        scale = size / float(max(src_w, src_h))
+        new_w, new_h = max(1, int(round(src_w * scale))), max(1, int(round(src_h * scale)))
+        off_x, off_y = (size - new_w) // 2, (size - new_h) // 2
+        # In tight-crop Letterbox space, norm_boxes map directly onto (off_x..off_x+new_w, off_y..off_y+new_h)
+        mapped = [(off_x + b[0] * new_w, off_y + b[1] * new_h, off_x + b[2] * new_w, off_y + b[3] * new_h) for b in norm_boxes]
+    else:
+        src_w, src_h = max(1, w), max(1, h)
+        scale = size / float(max(src_w, src_h))
+        new_w, new_h = max(1, int(round(src_w * scale))), max(1, int(round(src_h * scale)))
+        off_x, off_y = (size - new_w) // 2, (size - new_h) // 2
+        mapped = [(off_x + b[0] * new_w, off_y + b[1] * new_h, off_x + b[2] * new_w, off_y + b[3] * new_h) for b in norm_boxes]
+
+    px_m = np.zeros((size, size), dtype=np.float32)
+    for (x0, y0, x1, y1) in mapped:
+        ix0, iy0 = max(0, int(np.floor(x0))), max(0, int(np.floor(y0)))
+        ix1, iy1 = min(size, int(np.ceil(x1))), min(size, int(np.ceil(y1)))
+        if ix1 > ix0 and iy1 > iy0:
+            px_m[iy0:iy1, ix0:ix1] = 1.0
+    out = px_m.reshape(grid, patch_size, grid, patch_size).mean(axis=(1, 3)) > 0.15
+    return out
