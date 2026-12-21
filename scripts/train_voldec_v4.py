@@ -22,16 +22,21 @@ import time
 import numpy as np
 from PIL import Image
 import torch
+import torch.nn.functional as F
 from torch.utils.data import DataLoader, Dataset
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from voldec.data.sampler import TwinClusterBatchSampler
 from voldec.data.transforms import (
     apply_controlled_homography_jitter,
+    apply_vol_texture_dropout,
+    compute_vol_geo_map,
     letterbox_with_meta,
     make_normalize,
     make_series_train_aug,
+    make_series_train_aug_flavor_safe,
     make_vol_photometric_aug,
+    make_vol_photometric_aug_flavor_safe,
 )
 from voldec.eval.metrics import compute_retrieval_metrics, print_metrics_summary, save_metrics
 from voldec.models.diffusion_jepa_aux import DiffusionJEPADistillAux, FrozenDiffusionLatentTeacher
@@ -73,6 +78,8 @@ class VolDecV4Dataset(Dataset):
         route_to_idx: dict | None = None,
         norm_mean: tuple = (0.485, 0.456, 0.406),
         norm_std: tuple = (0.229, 0.224, 0.225),
+        vol_pure_geo: bool = False,
+        flavor_hue_protect: bool = False,
     ):
         self.records = records
         self.size = size
@@ -86,10 +93,14 @@ class VolDecV4Dataset(Dataset):
         self.sku_to_idx = sku_to_idx or {}
         self.cluster_to_idx = cluster_to_idx or {}
         self.route_to_idx = route_to_idx or {}
+        self.vol_pure_geo = bool(vol_pure_geo)
+        self.flavor_hue_protect = bool(flavor_hue_protect)
 
         self.norm = make_normalize(mean=norm_mean, std=norm_std)
         self.series_aug = make_series_train_aug(size, mean=norm_mean, std=norm_std) if is_train else None
+        self.series_aug_flavor = make_series_train_aug_flavor_safe(size, mean=norm_mean, std=norm_std) if is_train else None
         self.photo_aug = make_vol_photometric_aug() if is_train else None
+        self.photo_aug_flavor = make_vol_photometric_aug_flavor_safe() if is_train else None
 
     def __len__(self):
         return len(self.records)
@@ -98,32 +109,65 @@ class VolDecV4Dataset(Dataset):
         r = self.records[idx]
         img = Image.open(r["path"]).convert("RGB")
         is_cat = bool(r.get("is_catalog", False))
+        is_flavor = (r.get("routing_type") == "flavor")
+        use_hue_safe = self.is_train and self.flavor_hue_protect and is_flavor
+        ser_aug = self.series_aug_flavor if use_hue_safe else self.series_aug
+        ph_aug = self.photo_aug_flavor if use_hue_safe else self.photo_aug
 
         # 1. z_series input (square Resize)
-        x_ser = self.series_aug(img) if self.is_train else self.norm(img.resize((self.size, self.size), Image.BICUBIC))
+        x_ser = ser_aug(img) if self.is_train else self.norm(img.resize((self.size, self.size), Image.BICUBIC))
 
-        # 2. z_detail input (strict crisp Letterbox with neutral gray fill)
-        img_det = self.photo_aug(img) if (self.is_train and self.photo_aug is not None) else img
-        canvas_det, geo_meta, patch_mask = letterbox_with_meta(
-            img_det, size=self.size, fill=self.letterbox_fill, patch_size=self.patch_size, tight_white=is_cat
+        # 2. z_detail input (strict crisp full-color Letterbox with neutral gray fill)
+        img_det = ph_aug(img) if (self.is_train and ph_aug is not None) else img
+        canvas_det, geo_meta, patch_mask, px_mask_det = letterbox_with_meta(
+            img_det, size=self.size, fill=self.letterbox_fill, patch_size=self.patch_size,
+            tight_white=is_cat, return_pixel_mask=True,
         )
         x_det = self.norm(canvas_det)
 
-        # 3. z_vol input: Homography Jitter (0%..12% tilt + oblique warp) during training
-        if self.is_train and self.homog_max_warp > 0.0 and random.random() < self.homog_prob:
-            img_v = apply_controlled_homography_jitter(
-                img, max_warp=self.homog_max_warp, max_rot_deg=self.homog_max_rot
-            )
-            if self.photo_aug is not None:
-                img_v = self.photo_aug(img_v)
-            canvas_vol, _, _ = letterbox_with_meta(
-                img_v, size=self.size, fill=self.letterbox_fill, patch_size=self.patch_size, tight_white=is_cat
-            )
-            x_vol = self.norm(canvas_vol)
-            has_sep = True
+        # 3. z_vol input: Homography Jitter (+ optional Pure-Geo contour stem & z_vol-ONLY texture dropout)
+        do_homog = self.is_train and self.homog_max_warp > 0.0 and random.random() < self.homog_prob
+        if self.vol_pure_geo:
+            if do_homog:
+                img_v = apply_controlled_homography_jitter(
+                    img, max_warp=self.homog_max_warp, max_rot_deg=self.homog_max_rot
+                )
+                if ph_aug is not None:
+                    img_v = ph_aug(img_v)
+                canvas_vol, _, _, px_mask_v = letterbox_with_meta(
+                    img_v, size=self.size, fill=self.letterbox_fill, patch_size=self.patch_size,
+                    tight_white=is_cat, return_pixel_mask=True,
+                )
+            else:
+                canvas_vol = canvas_det
+                px_mask_v = px_mask_det
+            # Compute 2-ch silhouette+Sobel contour map & clean teacher input BEFORE texture dropout!
+            vol_geo_map = compute_vol_geo_map(canvas_vol, px_mask_v)
+            x_vol_clean = self.norm(canvas_vol)
+            if self.is_train:
+                canvas_vol_drop = apply_vol_texture_dropout(canvas_vol, px_mask_v, gray_prob=0.75, drop_prob=0.70)
+                x_vol = self.norm(canvas_vol_drop)
+                has_sep = True  # NEVER leak grayscale/dropout into x_detail!
+            else:
+                x_vol = x_vol_clean
+                has_sep = False
         else:
-            x_vol = x_det
-            has_sep = False
+            vol_geo_map = np.zeros((1,), dtype=np.float32)
+            if do_homog:
+                img_v = apply_controlled_homography_jitter(
+                    img, max_warp=self.homog_max_warp, max_rot_deg=self.homog_max_rot
+                )
+                if ph_aug is not None:
+                    img_v = ph_aug(img_v)
+                canvas_vol, _, _ = letterbox_with_meta(
+                    img_v, size=self.size, fill=self.letterbox_fill, patch_size=self.patch_size, tight_white=is_cat
+                )
+                x_vol = self.norm(canvas_vol)
+                has_sep = True
+            else:
+                x_vol = x_det
+                has_sep = False
+            x_vol_clean = x_vol
 
         # Mild synthetic jitter on training geo_meta[0] so the 224-d AR-RoPE visual trunk stays sharp
         if self.is_train and self.geo_meta_jitter > 0.0:
@@ -135,7 +179,9 @@ class VolDecV4Dataset(Dataset):
         out = {
             "x_series": x_ser,
             "x_vol": x_vol,
+            "x_vol_clean": x_vol_clean,
             "x_detail": x_det if has_sep else x_vol,
+            "vol_geo_map": torch.from_numpy(vol_geo_map),
             "geo_meta": torch.from_numpy(gm),
             "patch_mask": torch.from_numpy(patch_mask),
             "is_catalog": int(is_cat),
@@ -159,9 +205,11 @@ def extract_features_v4(
     norm_mean: tuple = (0.485, 0.456, 0.406),
     norm_std: tuple = (0.229, 0.224, 0.225),
 ):
+    use_vgm = bool(getattr(model, "use_contour_stem", False))
     ds = VolDecV4Dataset(
         records, size=size, patch_size=patch_size, is_train=False,
         letterbox_fill=letterbox_fill, norm_mean=norm_mean, norm_std=norm_std,
+        vol_pure_geo=use_vgm,
     )
     dl = DataLoader(ds, batch_size=batch_size, shuffle=False, num_workers=6, pin_memory=True)
     zs, zv, zd, dm = [], [], [], []
@@ -171,8 +219,9 @@ def extract_features_v4(
         xv = batch["x_vol"].to(device, non_blocking=True)
         gm = batch["geo_meta"].to(device, non_blocking=True)
         pm = batch["patch_mask"].to(device, non_blocking=True)
+        vgm = batch["vol_geo_map"].to(device, non_blocking=True) if use_vgm else None
         with torch.amp.autocast("cuda", dtype=amp):
-            out = model(xs, xv, pm, gm, x_detail=None)
+            out = model(xs, xv, pm, gm, x_detail=None, vol_geo_map=vgm)
         zs.append(out["z_series"].float().cpu().numpy())
         zv.append(out["z_vol"].float().cpu().numpy())
         zd.append(out["z_detail"].float().cpu().numpy())
@@ -213,7 +262,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", type=Path, default=Path("/datadrive/haoyu/VolDec"))
     ap.add_argument("--run-name", required=True)
-    ap.add_argument("--scenario", choices=["seen", "oneshot", "unseen40", "zeroshot200", "oneshot200", "zeroshot_unseen40", "oneshot_unseen40"], default="seen")
+    ap.add_argument("--scenario", choices=["seen", "oneshot", "unseen40", "unseen_subset", "zeroshot200", "oneshot200", "zeroshot_unseen40", "oneshot_unseen40"], default="seen")
     ap.add_argument("--backbone-type", choices=["dinov3", "siglip2"], default="dinov3")
     ap.add_argument("--backbone", default="/datadrive/haoyu/VolDec/models/Cat2Real-DINOv3-384")
     ap.add_argument("--siglip-dir", default="/datadrive/haoyu/VolDec/models/siglip2-base-patch16-224")
@@ -245,6 +294,11 @@ def main():
     ap.add_argument("--unlock-shallow-ln-bias", action="store_true", help="Unlocked-V2: unfreeze shallow ViT LayerNorm & Linear bias params")
     ap.add_argument("--shallow-layers", type=int, default=12, help="Number of shallow ViT blocks to unlock LN/Bias")
     ap.add_argument("--lr-shallow", type=float, default=0.0, help="LR for unlocked shallow LN/Bias (0 -> 0.5 * lr_lora)")
+    ap.add_argument("--vol-pure-geo", action="store_true", help="Exp_Vol_PureGeo: 2-ch silhouette+Sobel stem + z_vol-ONLY grayscale & interior texture dropout")
+    ap.add_argument("--lambda-replay", type=float, default=0.0, help="Exp_Flavor_Replay: weight for Zero-Shot Feature Replay cosine loss on z_series (0 VRAM via bypass)")
+    ap.add_argument("--flavor-hue-protect", action="store_true", help="Exp_Flavor_Replay: zero hue/saturation jitter on flavor SKUs")
+    ap.add_argument("--lora-weight-decay", type=float, default=-1.0, help="Optional explicit weight decay override for LoRA params (-1 -> use --weight-decay)")
+    ap.add_argument("--eval-scale-prior", action="store_true", help="Evaluate ScalePrior s_scale(q,g) fitted strictly on fit_slice real crops")
     ap.add_argument("--lambda-vol", type=float, default=1.0)
     ap.add_argument("--lambda-detail", type=float, default=1.0)
     ap.add_argument("--beta-decorr", type=float, default=0.25)
@@ -293,7 +347,7 @@ def main():
             unseen_set = set(json.load(f)["unseen_clusters"])
 
     subset_ids = None
-    if args.scenario in ("zeroshot200", "oneshot200"):
+    if args.scenario in ("zeroshot200", "oneshot200", "unseen_subset"):
         sj = args.subset_json if args.subset_json is not None else (data_dir / "coldstart_200_skus.json")
         with open(sj, encoding="utf-8") as f:
             subset_ids = set(json.load(f)["sku_ids"])
@@ -316,7 +370,9 @@ def main():
             continue
         if args.scenario in ("zeroshot_unseen40", "oneshot_unseen40") and cid not in unseen_set:
             continue
-        if subset_ids is not None and sid not in subset_ids:
+        if args.scenario == "unseen_subset" and sid in subset_ids:
+            continue
+        if args.scenario != "unseen_subset" and subset_ids is not None and sid not in subset_ids:
             continue
         train_sku_ids.append(sid)
         cats = sorted((data_dir / "catalog" / sid).glob("cat_*.jpg"))
@@ -333,7 +389,7 @@ def main():
             fit_slice = crops[:1]
             dev_slice = []
         else:
-            use_dev = (args.scenario == "seen") or (args.scenario == "unseen40" and args.unseen_dev)
+            use_dev = (args.scenario == "seen") or (args.scenario in ("unseen40", "unseen_subset") and args.unseen_dev)
             n_dev = max(1, int(0.15 * len(crops))) if use_dev else 0
             dev_slice = crops[:n_dev]
             fit_slice = crops[n_dev:]
@@ -376,6 +432,8 @@ def main():
     assert all("diffusion" not in r["path"].lower() for r in val_records), "Synthetic image leaked into val!"
 
     sorted_train_skus = sorted(set(train_sku_ids))
+    if args.scenario == "unseen_subset":
+        assert subset_ids is not None and set(sorted_train_skus).isdisjoint(subset_ids), "unseen_subset leaked target SKUs into training!"
     sku_to_idx = {s: i for i, s in enumerate(sorted_train_skus)}
     cluster_to_idx = {c: i for i, c in enumerate(sorted({sku_meta[s]["cluster_id"] for s in sorted_train_skus}))}
     route_names = ["easy", "flavor", "type_ar", "type_microtext"]
@@ -387,6 +445,7 @@ def main():
     print(
         f"[{args.run_name}] V4({args.backbone_type}) scenario={args.scenario} λ_siglip={args.lambda_siglip} λ_jepa={args.lambda_jepa} "
         f"λ_diff_jepa={args.lambda_diff_jepa}(sz={args.diff_input_size}) λ_dec1={args.lambda_dec1} λ_app={args.lambda_app} λ_dec2={args.lambda_dec2}(ce={not args.dec2_no_ce}) "
+        f"pure_geo={args.vol_pure_geo} λ_replay={args.lambda_replay} hue_safe={args.flavor_hue_protect} lora_wd={args.lora_weight_decay} "
         f"shallow={args.unlock_shallow_ln_bias}({args.shallow_layers}) ar_alpha={args.ar_alpha} homog={args.homog_max_warp} fill={args.letterbox_fill} "
         f"diff={args.diff_dir.name if args.diff_dir else 'None'}(max={args.diff_max_per_sku}) "
         f"init={args.init_from.parent.name if args.init_from else 'None'} "
@@ -403,6 +462,7 @@ def main():
             use_ar_meta=True,
             unlock_shallow_ln_bias=args.unlock_shallow_ln_bias,
             shallow_layers=args.shallow_layers,
+            use_contour_stem=args.vol_pure_geo,
         ).to(device)
         arch_tag = "voldec_v4_siglip2"
     else:
@@ -529,6 +589,8 @@ def main():
         letterbox_fill=fill_rgb, homog_max_warp=args.homog_max_warp,
         sku_to_idx=sku_to_idx, cluster_to_idx=cluster_to_idx, route_to_idx=route_to_idx,
         norm_mean=norm_mean, norm_std=norm_std,
+        vol_pure_geo=args.vol_pure_geo,
+        flavor_hue_protect=args.flavor_hue_protect,
     )
     sampler = TwinClusterBatchSampler(
         [r["sku_id"] for r in fit_records],
@@ -549,8 +611,9 @@ def main():
         if aux_mod is not None:
             aux_params.extend([p for p in aux_mod.parameters() if p.requires_grad])
 
+    lora_wd = args.lora_weight_decay if args.lora_weight_decay >= 0.0 else args.weight_decay
     param_groups = [
-        {"params": lora_params, "lr": args.lr_lora, "weight_decay": args.weight_decay},
+        {"params": lora_params, "lr": args.lr_lora, "weight_decay": lora_wd},
         {"params": head_params, "lr": args.lr_head, "weight_decay": args.weight_decay},
     ]
     if shallow_params:
@@ -595,7 +658,9 @@ def main():
         for batch in dl:
             xs = batch["x_series"].to(device, non_blocking=True)
             xv = batch["x_vol"].to(device, non_blocking=True)
+            xv_clean = batch["x_vol_clean"].to(device, non_blocking=True)
             xd = batch["x_detail"].to(device, non_blocking=True)
+            vgm = batch["vol_geo_map"].to(device, non_blocking=True) if args.vol_pure_geo else None
             gm = batch["geo_meta"].to(device, non_blocking=True)
             pm = batch["patch_mask"].to(device, non_blocking=True)
             is_cat = batch["is_catalog"].to(device, non_blocking=True)
@@ -609,6 +674,7 @@ def main():
                     xs, xv, pm, gm, x_detail=xd,
                     return_raw_patches=(jepa_aux is not None or dec2_aux is not None),
                     return_vol_grid=(diff_aux is not None or dec1_aux is not None),
+                    vol_geo_map=vgm,
                 )
                 l_ser = supcon_loss(out["z_series"], yc, temperature=0.10)
 
@@ -644,11 +710,20 @@ def main():
                     loss = loss + args.lambda_jepa * l_jepa
                     ep_l["jepa"].append(float(l_jepa.item()))
 
+                if args.lambda_replay > 0.0 and is_siglip_bb:
+                    with torch.no_grad(), model.disable_lora():
+                        zs_anchor_raw, _ = model.extract_tokens(xs)
+                        zs_anchor = F.normalize(zs_anchor_raw.float(), dim=-1)
+                    l_replay = (1.0 - (out["z_series"].float() * zs_anchor).sum(dim=-1)).mean()
+                    loss = loss + args.lambda_replay * l_replay
+                    ep_l["replay"].append(float(l_replay.item()))
+
                 if diff_aux is not None:
+                    xv_teacher = xv_clean if args.vol_pure_geo else xv
                     if diff_teacher is not None:
-                        t_diff = diff_teacher(xv, norm_mean=norm_mean, norm_std=norm_std)
+                        t_diff = diff_teacher(xv_teacher, norm_mean=norm_mean, norm_std=norm_std)
                     else:
-                        t_diff = shelf_teacher.extract_single_step_grid(xv, norm_mean=norm_mean, norm_std=norm_std)
+                        t_diff = shelf_teacher.extract_single_step_grid(xv_teacher, norm_mean=norm_mean, norm_std=norm_std)
                     l_djepa, d_stats = diff_aux(
                         out["vol_grid_tokens"], t_diff, pm, yr,
                         jepa_pred=jepa_pred, jepa_mask=jmask,
@@ -699,11 +774,12 @@ def main():
             d1_s = f", d1={np.mean(ep_l['dec1']):.3f}" if "dec1" in ep_l else ""
             ap_s = f", app={np.mean(ep_l['app']):.3f}(g={np.mean(ep_l['app_g']):.2f}/s={np.mean(ep_l['app_s']):.2f})" if "app" in ep_l else ""
             d2_s = f", d2={np.mean(ep_l['dec2']):.3f}(ce={np.mean(ep_l['d2_ce']):.2f}/al={np.mean(ep_l['d2_al']):.2f})" if "dec2" in ep_l else ""
+            rp_s = f", rp={np.mean(ep_l['replay']):.3f}" if "replay" in ep_l else ""
             print(
                 f"[{args.run_name}] Ep {ep:02d}/{args.epochs} ({time.time()-t0:.0f}s) | "
                 f"loss={np.mean(ep_l['total']):.4f} (ser={np.mean(ep_l['ser']):.3f}, "
                 f"vol={np.mean(ep_l['vol']):.3f}, dec={np.mean(ep_l['dec']):.3f}, "
-                f"det={np.mean(ep_l['det']):.3f}{sig_s}{jepa_s}{dj_s}{d1_s}{ap_s}{d2_s})",
+                f"det={np.mean(ep_l['det']):.3f}{sig_s}{jepa_s}{dj_s}{d1_s}{ap_s}{d2_s}{rp_s})",
                 flush=True,
             )
         history.append({"epoch": ep, **{k: round(float(np.mean(v)), 5) for k, v in ep_l.items()}})
@@ -791,6 +867,11 @@ def main():
         "dec2_no_ce": bool(args.dec2_no_ce),
         "unlock_shallow_ln_bias": bool(args.unlock_shallow_ln_bias),
         "shallow_layers": int(args.shallow_layers) if args.unlock_shallow_ln_bias else 0,
+        "vol_pure_geo": bool(args.vol_pure_geo),
+        "lambda_replay": float(args.lambda_replay),
+        "flavor_hue_protect": bool(args.flavor_hue_protect),
+        "lora_weight_decay": float(lora_wd),
+        "eval_scale_prior": bool(args.eval_scale_prior),
         "diff_input_size": args.diff_input_size if (args.lambda_diff_jepa > 0.0 or args.lambda_dec1 > 0.0 or args.lambda_app > 0.0) else 0,
         "diff_ckpt": str(args.diff_ckpt) if (args.lambda_diff_jepa > 0.0 or args.lambda_dec1 > 0.0 or args.lambda_app > 0.0) else None,
         "init_from": str(args.init_from) if args.init_from else None,
@@ -806,21 +887,34 @@ def main():
         "history": history,
     }
 
-    if args.scenario == "seen" and len(dev_records) > 0:
+    if (args.scenario == "seen" and len(dev_records) > 0) or args.eval_scale_prior:
         sp = ScalePrior().fit(scale_sids, scale_diags)
-        d_sc = sp.score_matrix([r["bbox_diag"] for r in dev_records], g_ids)
-        v_sc = sp.score_matrix([r["bbox_diag"] for r in val_records], g_ids)
-        cfg_sc = tune_reranker_params_v4(ds_sim, dv_sim, dd_sim, d_ids, g_ids, top_k=args.top_k, s_scale=d_sc, use_scale=True)
-        fin_sc, _ = gated_rerank_v4(
-            vs_sim, vv_sim, vd_sim, top_k=cfg_sc["top_k"],
-            w1=cfg_sc["w1"], w2=cfg_sc["w2"], tau=cfg_sc["tau"], beta=cfg_sc["beta"],
-            s_scale=v_sc, lam_scale=cfg_sc["lam_scale"],
-        )
-        m_sc = compute_retrieval_metrics(fin_sc, q_ids, g_ids, sku_meta)
-        print_metrics_summary(f"{args.run_name} [V4 Gated + Scale Prior]", m_sc)
-        extra["with_scale_prior"] = m_sc
-        extra["reranker_scale_cfg"] = cfg_sc
-        save_metrics(m_sc, metrics_dir / f"{args.run_name}_plus_scale.json", extra={"reranker_scale_cfg": cfg_sc})
+        if len(sp.params) > 0:
+            v_sc = sp.score_matrix([r["bbox_diag"] for r in val_records], g_ids)
+            if len(dev_records) > 0:
+                d_sc = sp.score_matrix([r["bbox_diag"] for r in dev_records], g_ids)
+                cfg_sc = tune_reranker_params_v4(ds_sim, dv_sim, dd_sim, d_ids, g_ids, top_k=args.top_k, s_scale=d_sc, use_scale=True)
+            else:
+                # Zero test-query leakage: fixed canonical lam_scale when no dev split exists
+                cfg_sc = {**cfg, "lam_scale": 0.08}
+            fin_sc, _ = gated_rerank_v4(
+                vs_sim, vv_sim, vd_sim, top_k=cfg_sc["top_k"],
+                w1=cfg_sc["w1"], w2=cfg_sc["w2"], tau=cfg_sc["tau"], beta=cfg_sc["beta"],
+                s_scale=v_sc, lam_scale=cfg_sc["lam_scale"],
+            )
+            m_sc = compute_retrieval_metrics(fin_sc, q_ids, g_ids, sku_meta)
+            print_metrics_summary(f"{args.run_name} [V4 Gated + Scale Prior (fit={len(sp.params)} SKUs)]", m_sc)
+            net_gain = {
+                k: round(float(m_sc[k]["R@1"] - m_pure[k]["R@1"]), 2)
+                for k in ("overall", "volume", "volume_type_ar", "volume_type_microtext", "flavor")
+                if k in m_sc and k in m_pure
+            }
+            print(f"  s_scale net gain (pp): {net_gain} | cfg={cfg_sc}", flush=True)
+            extra["with_scale_prior"] = m_sc
+            extra["scale_prior_net_gain"] = net_gain
+            extra["scale_prior_fitted_skus"] = len(sp.params)
+            extra["reranker_scale_cfg"] = cfg_sc
+            save_metrics(m_sc, metrics_dir / f"{args.run_name}_plus_scale.json", extra={"reranker_scale_cfg": cfg_sc, "scale_prior_net_gain": net_gain, "scale_prior_fitted_skus": len(sp.params)})
 
     save_metrics(m_pure, metrics_dir / f"{args.run_name}.json", extra=extra)
     if args.save_feats:

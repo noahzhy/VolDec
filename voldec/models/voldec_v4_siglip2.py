@@ -9,6 +9,7 @@ CRITICAL DEPLOYMENT GUARANTEE:
   overhead at inference time.
 """
 
+import contextlib
 import math
 import torch
 import torch.nn as nn
@@ -37,6 +38,7 @@ class VolDecNetV4SigLIP2(nn.Module):
         use_ar_meta: bool = True,
         unlock_shallow_ln_bias: bool = False,
         shallow_layers: int = 12,
+        use_contour_stem: bool = False,
     ):
         super().__init__()
         self.backbone_name = backbone_name
@@ -48,6 +50,7 @@ class VolDecNetV4SigLIP2(nn.Module):
         self.use_ar_meta = use_ar_meta
         self.unlock_shallow_ln_bias = bool(unlock_shallow_ln_bias)
         self.shallow_layers = int(shallow_layers)
+        self.use_contour_stem = bool(use_contour_stem)
 
         self.backbone = SiglipVisionModel.from_pretrained(backbone_name, local_files_only=True)
         cfg = self.backbone.config
@@ -106,6 +109,7 @@ class VolDecNetV4SigLIP2(nn.Module):
             meta_dim=4,
             ar_alpha=ar_alpha,
             use_ar_meta=use_ar_meta,
+            use_contour_stem=self.use_contour_stem,
         )
         # Branch 3: z_detail (64 x 128-d for ColBERT MaxSim)
         self.detail_head = DetailTokenHead(
@@ -197,6 +201,34 @@ class VolDecNetV4SigLIP2(nn.Module):
         p_f = pooler.float()
         return F.normalize(p_f + self.series_adapter(p_f), dim=-1)
 
+    @contextlib.contextmanager
+    def disable_lora(self):
+        """Temporarily bypass all LoRA adapters on backbone for zero-VRAM native anchor replay."""
+        lora_mods = [m for m in self.backbone.modules() if isinstance(m, LoRALinear)]
+        prev = [m.bypass for m in lora_mods]
+        try:
+            for m in lora_mods:
+                m.bypass = True
+            yield
+        finally:
+            for m, p in zip(lora_mods, prev):
+                m.bypass = p
+
+    @staticmethod
+    def _build_gpu_geo_map(x_vol: torch.Tensor, patch_mask: torch.Tensor) -> torch.Tensor:
+        """GPU fallback 2-ch (silhouette envelope + Sobel edge) when caller omits vol_geo_map."""
+        B, _, H, W = x_vol.shape
+        sil = F.interpolate(patch_mask.unsqueeze(1).float(), size=(H, W), mode="nearest")
+        gray = x_vol.float().mean(dim=1, keepdim=True)
+        kx = torch.tensor([[-1.0, 0.0, 1.0], [-2.0, 0.0, 2.0], [-1.0, 0.0, 1.0]], device=x_vol.device).view(1, 1, 3, 3)
+        ky = kx.transpose(-1, -2)
+        gx = F.conv2d(gray, kx, padding=1)
+        gy = F.conv2d(gray, ky, padding=1)
+        mag = torch.sqrt(gx * gx + gy * gy + 1e-8) * sil
+        denom = mag.amax(dim=(2, 3), keepdim=True).clamp(min=1e-4)
+        edge = (mag / denom).clamp(0.0, 1.0)
+        return torch.cat([sil, edge], dim=1)
+
     def encode_vol_and_detail(
         self,
         x_letterbox: torch.Tensor,
@@ -204,6 +236,7 @@ class VolDecNetV4SigLIP2(nn.Module):
         geo_meta: torch.Tensor,
         return_raw_patches: bool = False,
         return_vol_grid: bool = False,
+        vol_geo_map: torch.Tensor | None = None,
     ):
         _, patch_toks = self.extract_tokens(x_letterbox)
         g_in = int(round(math.sqrt(patch_toks.shape[1])))
@@ -212,10 +245,13 @@ class VolDecNetV4SigLIP2(nn.Module):
             if (patch_mask.shape[1] != g_in or patch_mask.shape[2] != g_in)
             else patch_mask.float()
         )
+        vgm = vol_geo_map
+        if self.use_contour_stem and vgm is None:
+            vgm = self._build_gpu_geo_map(x_letterbox, patch_mask)
         if return_vol_grid:
-            z_vol, vol_grid = self.vol_head(patch_toks, pm, geo_meta, return_grid_tokens=True)
+            z_vol, vol_grid = self.vol_head(patch_toks, pm, geo_meta, return_grid_tokens=True, vol_geo_map=vgm)
         else:
-            z_vol = self.vol_head(patch_toks, pm, geo_meta)
+            z_vol = self.vol_head(patch_toks, pm, geo_meta, vol_geo_map=vgm)
             vol_grid = None
         z_det, det_mask = self.detail_head(patch_toks, pm)
         if return_raw_patches and return_vol_grid:
@@ -235,6 +271,7 @@ class VolDecNetV4SigLIP2(nn.Module):
         x_detail: torch.Tensor | None = None,
         return_raw_patches: bool = False,
         return_vol_grid: bool = False,
+        vol_geo_map: torch.Tensor | None = None,
     ):
         z_series = self.encode_series(x_resize)
         if x_detail is None:
@@ -242,6 +279,7 @@ class VolDecNetV4SigLIP2(nn.Module):
                 x_vol, patch_mask, geo_meta,
                 return_raw_patches=return_raw_patches,
                 return_vol_grid=return_vol_grid,
+                vol_geo_map=vol_geo_map,
             )
             if return_raw_patches and return_vol_grid:
                 z_vol, z_det, det_mask, raw_pt, vol_grid = out_vd
@@ -262,10 +300,13 @@ class VolDecNetV4SigLIP2(nn.Module):
             if (patch_mask.shape[1] != g_in or patch_mask.shape[2] != g_in)
             else patch_mask.float()
         )
+        vgm = vol_geo_map
+        if self.use_contour_stem and vgm is None:
+            vgm = self._build_gpu_geo_map(x_vol, patch_mask)
         if return_vol_grid:
-            z_vol, vol_grid = self.vol_head(pt_vol, pm, geo_meta, return_grid_tokens=True)
+            z_vol, vol_grid = self.vol_head(pt_vol, pm, geo_meta, return_grid_tokens=True, vol_geo_map=vgm)
         else:
-            z_vol = self.vol_head(pt_vol, pm, geo_meta)
+            z_vol = self.vol_head(pt_vol, pm, geo_meta, vol_geo_map=vgm)
             vol_grid = None
         _, pt_det = self.extract_tokens(x_detail)
         z_det, det_mask = self.detail_head(pt_det, pm)

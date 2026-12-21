@@ -144,6 +144,7 @@ class ARRoPEStripPoolHead(nn.Module):
         meta_dim: int = 4,
         ar_alpha: float = 0.08,
         use_ar_meta: bool = True,
+        use_contour_stem: bool = False,
     ):
         super().__init__()
         assert rope_dim + ar_dim == out_dim
@@ -151,12 +152,28 @@ class ARRoPEStripPoolHead(nn.Module):
         self.ar_dim = ar_dim
         self.ar_alpha = float(ar_alpha)
         self.use_ar_meta = use_ar_meta
+        self.use_contour_stem = bool(use_contour_stem)
 
         attn_dim = 256
         self.in_proj = nn.Sequential(
             nn.LayerNorm(hidden_dim),
             nn.Linear(hidden_dim, attn_dim),
         )
+        if self.use_contour_stem:
+            # Lightweight 2-ch (silhouette + Sobel edge) contour stem, zero-init final conv (~36K params)
+            self.contour_stem = nn.Sequential(
+                nn.Conv2d(2, 32, kernel_size=3, stride=2, padding=1),
+                nn.GroupNorm(8, 32),
+                nn.GELU(),
+                nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+                nn.GroupNorm(8, 64),
+                nn.GELU(),
+                nn.Conv2d(64, attn_dim, kernel_size=1),
+            )
+            nn.init.zeros_(self.contour_stem[-1].weight)
+            nn.init.zeros_(self.contour_stem[-1].bias)
+        else:
+            self.contour_stem = None
         self.rope_block = ARRoPEAttentionBlock(dim=attn_dim, num_heads=4, mlp_ratio=2.0)
         self.meta_mlp = nn.Sequential(
             nn.Linear(meta_dim, 64),
@@ -210,12 +227,17 @@ class ARRoPEStripPoolHead(nn.Module):
         patch_mask: torch.Tensor,
         geo_meta: torch.Tensor,
         return_grid_tokens: bool = False,
+        vol_geo_map: torch.Tensor | None = None,
     ):
         B, N, _ = patch_tokens.shape
         H, W = patch_mask.shape[1], patch_mask.shape[2]
         assert H * W == N, f"Token mismatch: {N} vs {H}x{W}"
 
         h = self.in_proj(patch_tokens)
+        if self.contour_stem is not None and vol_geo_map is not None:
+            cm = self.contour_stem(vol_geo_map.to(dtype=self.contour_stem[0].weight.dtype))
+            cm = F.interpolate(cm, size=(H, W), mode="bilinear", align_corners=False)
+            h = h + cm.flatten(2).transpose(1, 2).to(dtype=h.dtype)
         h = self.rope_block(h, patch_mask)
 
         if self.use_ar_meta:

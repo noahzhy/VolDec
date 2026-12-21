@@ -54,6 +54,7 @@ def letterbox_with_meta(
     fill=(255, 255, 255),
     patch_size: int = 16,
     tight_white: bool = False,
+    return_pixel_mask: bool = False,
 ):
     """Aspect-ratio-preserving Letterbox pad to (size, size).
     Returns:
@@ -95,7 +96,98 @@ def letterbox_with_meta(
     ).astype(np.float32)
     if patch_mask.sum() == 0:
         patch_mask[:] = 1.0
+    if return_pixel_mask:
+        return canvas, geo_meta, patch_mask, pixel_mask
     return canvas, geo_meta, patch_mask
+
+
+def compute_vol_geo_map(canvas_pil: Image.Image, pixel_mask_2d: np.ndarray) -> np.ndarray:
+    """Build 2-channel geometric map (2, H, W) in [0, 1] strictly for z_vol:
+      - Ch 0: Binary foreground silhouette (color distance to bright border on white-bg
+              catalogs; valid letterbox region envelope on real shelf crops).
+      - Ch 1: Normalized Sobel edge contour magnitude masked by valid letterbox region.
+    """
+    arr = np.asarray(canvas_pil.convert("RGB"), dtype=np.float32)
+    h, w, _ = arr.shape
+    pm = (pixel_mask_2d > 0.5).astype(np.float32)
+
+    # Channel 0: Foreground silhouette inside valid region
+    ys, xs = np.where(pm > 0.5)
+    sil = pm.copy()
+    if len(xs) >= 16:
+        y0, y1 = int(ys.min()), int(ys.max()) + 1
+        x0, x1 = int(xs.min()), int(xs.max()) + 1
+        sub = arr[y0:y1, x0:x1]
+        border = np.concatenate([sub[0, :, :], sub[-1, :, :], sub[:, 0, :], sub[:, -1, :]], axis=0)
+        bg_med = np.median(border, axis=0)
+        if float(np.mean(bg_med)) > 220.0:
+            dist = np.linalg.norm(sub - bg_med[None, None, :], axis=2)
+            fg = (dist > 18.0).astype(np.float32)
+            if float(fg.mean()) >= 0.05:
+                sil_sub = cv2.morphologyEx(fg, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+                sil = np.zeros((h, w), dtype=np.float32)
+                sil[y0:y1, x0:x1] = sil_sub
+
+    # Channel 1: Normalized Sobel edge contour strictly inside valid region
+    gray = cv2.cvtColor(arr.astype(np.uint8), cv2.COLOR_RGB2GRAY).astype(np.float32) / 255.0
+    gray_blur = cv2.GaussianBlur(gray, (3, 3), 0.0)
+    gx = cv2.Sobel(gray_blur, cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(gray_blur, cv2.CV_32F, 0, 1, ksize=3)
+    mag = np.sqrt(gx * gx + gy * gy) * pm
+    mmax = float(np.percentile(mag[pm > 0.5], 99.0)) if float(pm.sum()) > 16 else float(mag.max())
+    if mmax > 1e-4:
+        edge = np.clip(mag / mmax, 0.0, 1.0)
+    else:
+        edge = np.zeros_like(mag)
+
+    return np.stack([sil, edge], axis=0).astype(np.float32)
+
+
+def apply_vol_texture_dropout(
+    canvas_pil: Image.Image,
+    pixel_mask_2d: np.ndarray,
+    gray_prob: float = 0.75,
+    drop_prob: float = 0.70,
+    margin_frac: float = 0.12,
+    rng: np.random.Generator | None = None,
+) -> Image.Image:
+    """z_vol-ONLY surface purification augmentation:
+      - Random high-probability grayscale conversion (strips color/flavor shortcuts).
+      - Random interior Texture Dropout (preserves outer margin_frac silhouette border!).
+    NEVER apply this to z_series or z_detail inputs!
+    """
+    if rng is None:
+        rng = np.random.default_rng()
+    arr = np.asarray(canvas_pil.convert("RGB")).copy()
+
+    if float(rng.random()) < gray_prob:
+        g = cv2.cvtColor(arr, cv2.COLOR_RGB2GRAY)
+        arr = np.stack([g, g, g], axis=-1)
+
+    if float(rng.random()) < drop_prob:
+        ys, xs = np.where(pixel_mask_2d > 0.5)
+        if len(xs) >= 64:
+            y0, y1 = int(ys.min()), int(ys.max()) + 1
+            x0, x1 = int(xs.min()), int(xs.max()) + 1
+            bw, bh = x1 - x0, y1 - y0
+            my = max(2, int(round(bh * margin_frac)))
+            mx = max(2, int(round(bw * margin_frac)))
+            iy0, iy1 = y0 + my, y1 - my
+            ix0, ix1 = x0 + mx, x1 - mx
+            if iy1 - iy0 >= 16 and ix1 - ix0 >= 16:
+                ih, iw = iy1 - iy0, ix1 - ix0
+                fill_val = np.median(arr[iy0:iy1, ix0:ix1].reshape(-1, 3), axis=0).astype(np.uint8)
+                n_blocks = int(rng.integers(2, 5))
+                for _ in range(n_blocks):
+                    frac_h = float(rng.uniform(0.16, 0.36))
+                    frac_w = float(rng.uniform(0.20, 0.48))
+                    rh = max(6, int(round(ih * frac_h)))
+                    rw = max(6, int(round(iw * frac_w)))
+                    ry = int(rng.integers(iy0, max(iy0 + 1, iy1 - rh + 1)))
+                    rx = int(rng.integers(ix0, max(ix0 + 1, ix1 - rw + 1)))
+                    arr[ry : ry + rh, rx : rx + rw] = fill_val
+
+    return Image.fromarray(arr)
 
 
 def compute_sharpness_score(img: Image.Image) -> float:
@@ -148,6 +240,29 @@ def make_vol_photometric_aug():
         [
             transforms.ColorJitter(brightness=0.22, contrast=0.22, saturation=0.18, hue=0.03),
             transforms.RandomApply([transforms.GaussianBlur(kernel_size=3, sigma=(0.1, 0.8))], p=0.15),
+        ]
+    )
+
+
+def make_series_train_aug_flavor_safe(size: int = 384, mean=IMAGENET_MEAN, std=IMAGENET_STD):
+    """Hue-protected augmentation for flavor SKUs: zero hue/saturation drift, mild brightness/contrast/glare."""
+    return transforms.Compose(
+        [
+            transforms.RandomResizedCrop(size, scale=(0.75, 1.0), ratio=(0.8, 1.25)),
+            transforms.ColorJitter(brightness=0.18, contrast=0.18, saturation=0.0, hue=0.0),
+            transforms.RandomApply([transforms.GaussianBlur(kernel_size=3, sigma=(0.1, 1.0))], p=0.15),
+            transforms.ToTensor(),
+            transforms.Normalize(mean=mean, std=std),
+        ]
+    )
+
+
+def make_vol_photometric_aug_flavor_safe():
+    """Hue-protected photometric augmentation for flavor SKUs (z_detail / clean z_vol)."""
+    return transforms.Compose(
+        [
+            transforms.ColorJitter(brightness=0.15, contrast=0.15, saturation=0.0, hue=0.0),
+            transforms.RandomApply([transforms.GaussianBlur(kernel_size=3, sigma=(0.1, 0.7))], p=0.12),
         ]
     )
 
