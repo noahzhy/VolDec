@@ -34,6 +34,7 @@ def main():
     ap.add_argument("--device", default="cuda:1")
     ap.add_argument("--views-per-sku", type=int, default=4)
     ap.add_argument("--out-size", type=int, default=256)
+    ap.add_argument("--diff-size", type=int, default=192, help="Native resolution passed into ConditionalDiffusion + PrintDecoder")
     ap.add_argument("--strength-vol", type=float, default=0.80)
     ap.add_argument("--strength-flavor", type=float, default=0.55)
     ap.add_argument("--seed", type=int, default=42)
@@ -89,20 +90,27 @@ def main():
                 sim_pil, mask_pil, _ = compose_on_shelf(cat_img, bg, out_size=args.out_size, rng=rng)
             src_hi = np.asarray(sim_pil, dtype=np.float32)
             msk_hi = np.asarray(mask_pil, dtype=np.float32) / 255.0
-            src_192 = cv2.resize(src_hi, (192, 192), interpolation=cv2.INTER_AREA)
-            x192_list.append(torch.from_numpy(src_192).permute(2, 0, 1) / 127.5 - 1.0)
+            if args.diff_size != args.out_size:
+                src_d = cv2.resize(src_hi, (args.diff_size, args.diff_size), interpolation=cv2.INTER_AREA if args.diff_size < args.out_size else cv2.INTER_CUBIC)
+            else:
+                src_d = src_hi
+            x192_list.append(torch.from_numpy(src_d).permute(2, 0, 1) / 127.5 - 1.0)
             sources_hi.append(src_hi)
             masks_hi.append(msk_hi)
             seeds.append(seed)
         x_t = torch.stack(x192_list, dim=0).to(device)
+        amp_dt = torch.bfloat16 if (device.type == "cuda" and torch.cuda.is_bf16_supported()) else torch.float16
         with torch.inference_mode():
-            with torch.autocast("cuda", dtype=torch.float16):
+            with torch.autocast("cuda", dtype=amp_dt):
                 diff = dec(x_t, net.sample(x_t, seeds, detail=True))
         deltas = diff.float().permute(0, 2, 3, 1).cpu().numpy() * 127.5
         for j in range(args.views_per_sku):
-            delta_hi = cv2.resize(deltas[j], (args.out_size, args.out_size), interpolation=cv2.INTER_CUBIC)
+            if args.diff_size != args.out_size:
+                delta_hi = cv2.resize(deltas[j], (args.out_size, args.out_size), interpolation=cv2.INTER_CUBIC)
+            else:
+                delta_hi = deltas[j]
             photo = (sources_hi[j] + delta_hi * masks_hi[j][:, :, None] * strength).clip(0, 255).round().astype(np.uint8)
-            Image.fromarray(photo).save(out_sku_dir / f"ft_{j:02d}.jpg", quality=90)
+            Image.fromarray(photo).save(out_sku_dir / f"ft_{j:02d}.jpg", quality=92)
             n_done += 1
         if (idx + 1) % 200 == 0 or (idx + 1) == len(skus):
             print(f"  1K FT-diff progress: {idx+1}/{len(skus)} SKUs ({n_done} images, {time.time()-t0:.1f}s)", flush=True)

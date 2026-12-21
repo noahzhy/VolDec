@@ -46,6 +46,7 @@ def run_audit(root: Path):
         "dd384_cs0_200", "dd384_cs1_200", "dd384_cs0_200_dec1_only", "dd384_cs0_200_dec2_only",
         "dd384_unseen1k", "dd384_ws1_u40",
         "c384_native_cs0_200", "c384_native_cs1_200", "c384_native_unseen1k", "c384_native_ws1_u40",
+        "b384_cs0_200", "b384_cs1_200", "b384_unseen1k", "b384_ws1_u40",
     ):
         cp = ckpt_root / name / "best.pt"
         jp = m_dd / f"{name}.json"
@@ -80,6 +81,8 @@ def run_geom(root: Path, device: torch.device, max_queries: int = 600):
 
     prev_p = root / "results" / "1k" / "metrics" / "v4_siglip2_djepa" / "counterfactual_stretch_djepa.json"
     prev = json.loads(prev_p.read_text(encoding="utf-8")) if prev_p.exists() else {"models": {}}
+    cur_p = out_dir / "counterfactual_stretch_dual_dec.json"
+    cur_cache = json.loads(cur_p.read_text(encoding="utf-8")) if cur_p.exists() else {"models": {}}
 
     with open(data_dir / "skus.csv", encoding="utf-8") as f:
         skus = list(csv.DictReader(f))
@@ -100,7 +103,11 @@ def run_geom(root: Path, device: torch.device, max_queries: int = 600):
         if k in prev.get("models", {}):
             results["models"][k] = prev["models"][k]
 
-    for name in ("dd384_cs0_200", "dd384_cs1_200", "dd384_unseen1k", "c384_native_cs1_200", "c384_native_unseen1k"):
+    for name in ("dd384_cs0_200", "dd384_cs1_200", "dd384_unseen1k", "c384_native_cs1_200", "c384_native_unseen1k", "b384_cs0_200", "b384_cs1_200", "b384_unseen1k"):
+        if name in cur_cache.get("models", {}):
+            results["models"][name] = cur_cache["models"][name]
+            print(f"[cache] reusing {name}", flush=True)
+            continue
         cp = ckpt_root / name / "best.pt"
         if not cp.exists():
             print(f"[skip] missing {cp}")
@@ -192,31 +199,31 @@ def make_figs(root: Path, geom: dict | None):
             ("C-192\n1-step", load_j(md / "cs0_200_s2l_C.json")),
             ("C-N384\n1-step", load_j(mdd / "c384_native_cs0_200.json")),
             ("Dec1\nOnly", load_j(mdd / "dd384_cs0_200_dec1_only.json")),
-            ("Dec2\nOnly", load_j(mdd / "dd384_cs0_200_dec2_only.json")),
             ("Dual-384\n(0 RGB)", load_j(mdd / "dd384_cs0_200.json")),
-            ("B\n2:1 RGB", load_j(md / "cs0_200_s2l_B.json")),
+            ("B-192→256\n2:1 RGB", load_j(md / "cs0_200_s2l_B.json")),
+            ("B-N384\n384 RGB", load_j(mdd / "b384_cs0_200.json")),
         ]),
         ("200-SKU 1-Shot (Cold Start)", [
             ("A\nNo Diff", load_j(md / "cs1_200_s2l_A.json")),
-            ("B\n2:1 RGB", load_j(md / "cs1_200_s2l_B.json")),
+            ("B-192→256\n2:1 RGB", load_j(md / "cs1_200_s2l_B.json")),
+            ("B-N384\n384 RGB", load_j(mdd / "b384_cs1_200.json")),
             ("C-192\n1-step", load_j(md / "cs1_200_s2l_C.json")),
-            ("C-192→384\n1-step", load_j(md / "cs1_200_s2l_C_384.json")),
             ("C-N384\n1-step", load_j(mdd / "c384_native_cs1_200.json")),
             ("Dual-384\n(0 RGB)", load_j(mdd / "dd384_cs1_200.json")),
         ]),
         ("Unseen-40 Cross-Cluster (0-Shot)", [
             ("A\nNo Diff", load_j(ms / "unseen1k_s2l_v4_full.json")),
-            ("B\n2:1 RGB", load_j(md / "unseen1k_s2l_diff_rgb.json")),
+            ("B-192→256\n2:1 RGB", load_j(md / "unseen1k_s2l_diff_rgb.json")),
+            ("B-N384\n384 RGB", load_j(mdd / "b384_unseen1k.json")),
             ("C-192\n1-step", load_j(md / "unseen1k_s2l_djepa.json")),
-            ("C-192→384\n1-step", load_j(md / "unseen1k_s2l_djepa_384.json")),
             ("C-N384\n1-step", load_j(mdd / "c384_native_unseen1k.json")),
             ("Dual-384\n(0 RGB)", load_j(mdd / "dd384_unseen1k.json")),
         ]),
         ("Warm-Start 1-Shot Unseen-40", [
             ("A\nNo Diff", load_j(md / "ws1_u40_s2l_A.json")),
-            ("B\n2:1 RGB", load_j(md / "ws1_u40_s2l_B.json")),
+            ("B-192→256\n2:1 RGB", load_j(md / "ws1_u40_s2l_B.json")),
+            ("B-N384\n384 RGB", load_j(mdd / "b384_ws1_u40.json")),
             ("C-192\n1-step", load_j(md / "ws1_u40_s2l_C.json")),
-            ("C-192→384\n1-step", load_j(md / "ws1_u40_s2l_C_384.json")),
             ("C-N384\n1-step", load_j(mdd / "c384_native_ws1_u40.json")),
             ("Dual-384\n(0 RGB)", load_j(mdd / "dd384_ws1_u40.json")),
         ]),
@@ -254,11 +261,11 @@ def make_figs(root: Path, geom: dict | None):
         show = [
             ("b3p_forced_resize", "#7f7f7f", "^:", "B3' Forced-Resize"),
             ("unseen1k_s2l_v4_full", "#1f77b4", "s--", "Unseen A (No Diff)"),
-            ("unseen1k_s2l_diff_rgb", "#9467bd", "v:", "Unseen B (2:1 RGB)"),
+            ("unseen1k_s2l_diff_rgb", "#9467bd", "v:", "Unseen B-192→256 (RGB)"),
+            ("b384_unseen1k", "#8c564b", "h-", "Unseen B-N384 (384 RGB)"),
             ("unseen1k_s2l_djepa", "#ff7f0e", "o-.", "Unseen C-192 (D-JEPA)"),
             ("c384_native_unseen1k", "#17becf", "X--", "Unseen C-N384 (D-JEPA)"),
             ("dd384_unseen1k", "#d62728", "P-", "Unseen Dual-384 (0 RGB)"),
-            ("dd384_cs1_200", "#2ca02c", "D-", "1-Shot Dual-384 (0 RGB)"),
         ]
         show = [s for s in show if s[0] in geom["models"]]
         xs_st = [int(round(f * 100)) for f in geom["stretch_factors"]]

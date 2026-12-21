@@ -745,6 +745,189 @@
       "tilt_r1_drop_12": 1.83,
       "sensitivity_gt_vs_b3p": 12.08,
       "sensitivity_self_vs_b3p": 6.8
+    },
+    "b384_cs0_200": {
+      "vol_stretch_sim_gt": [
+        0.6909,
+        0.6996,
+        0.6944,
+        0.6978,
+        0.6948
+      ],
+      "series_stretch_sim_gt": [
+        0.8903,
+        0.892,
+        0.8921,
+        0.893,
+        0.8928
+      ],
+      "vol_stretch_self_sim": [
+        0.9603,
+        0.9727,
+        1.0,
+        0.975,
+        0.97
+      ],
+      "series_stretch_self_sim": [
+        0.991,
+        0.9949,
+        1.0,
+        0.9975,
+        0.9975
+      ],
+      "vol_stretch_r1": [
+        44.17,
+        44.83,
+        42.17,
+        42.0,
+        40.67
+      ],
+      "vol_drop_m20_gt": 0.0035,
+      "vol_drop_p20_gt": -0.0004,
+      "vol_drop_m20_self": 0.0397,
+      "vol_drop_p20_self": 0.03,
+      "series_drop_m20_self": 0.009,
+      "series_drop_p20_self": 0.0025,
+      "series_min_gt": 0.8903,
+      "series_max_gt": 0.893,
+      "tilt_sim": [
+        0.6944,
+        0.6945,
+        0.6842,
+        0.6807
+      ],
+      "tilt_r1": [
+        42.17,
+        40.33,
+        39.17,
+        39.67
+      ],
+      "tilt_sim_drop_12": 0.0137,
+      "tilt_r1_drop_12": 2.5,
+      "sensitivity_gt_vs_b3p": 2.69,
+      "sensitivity_self_vs_b3p": 8.63
+    },
+    "b384_cs1_200": {
+      "vol_stretch_sim_gt": [
+        0.7987,
+        0.8035,
+        0.801,
+        0.8037,
+        0.8014
+      ],
+      "series_stretch_sim_gt": [
+        0.9116,
+        0.9133,
+        0.9136,
+        0.914,
+        0.9139
+      ],
+      "vol_stretch_self_sim": [
+        0.9603,
+        0.9724,
+        1.0,
+        0.9735,
+        0.9682
+      ],
+      "series_stretch_self_sim": [
+        0.992,
+        0.9957,
+        1.0,
+        0.9978,
+        0.998
+      ],
+      "vol_stretch_r1": [
+        57.33,
+        56.5,
+        57.83,
+        59.17,
+        56.83
+      ],
+      "vol_drop_m20_gt": 0.0023,
+      "vol_drop_p20_gt": -0.0004,
+      "vol_drop_m20_self": 0.0397,
+      "vol_drop_p20_self": 0.0318,
+      "series_drop_m20_self": 0.008,
+      "series_drop_p20_self": 0.002,
+      "series_min_gt": 0.9116,
+      "series_max_gt": 0.914,
+      "tilt_sim": [
+        0.801,
+        0.8015,
+        0.7902,
+        0.7824
+      ],
+      "tilt_r1": [
+        57.83,
+        55.33,
+        56.5,
+        55.0
+      ],
+      "tilt_sim_drop_12": 0.0186,
+      "tilt_r1_drop_12": 2.83,
+      "sensitivity_gt_vs_b3p": 1.77,
+      "sensitivity_self_vs_b3p": 8.63
+    },
+    "b384_unseen1k": {
+      "vol_stretch_sim_gt": [
+        0.8807,
+        0.8891,
+        0.8898,
+        0.8926,
+        0.8875
+      ],
+      "series_stretch_sim_gt": [
+        0.9474,
+        0.9483,
+        0.9482,
+        0.9486,
+        0.9485
+      ],
+      "vol_stretch_self_sim": [
+        0.9734,
+        0.9847,
+        1.0,
+        0.986,
+        0.9793
+      ],
+      "series_stretch_self_sim": [
+        0.9962,
+        0.998,
+        1.0,
+        0.9991,
+        0.9991
+      ],
+      "vol_stretch_r1": [
+        71.5,
+        72.83,
+        72.83,
+        73.67,
+        72.17
+      ],
+      "vol_drop_m20_gt": 0.0091,
+      "vol_drop_p20_gt": 0.0023,
+      "vol_drop_m20_self": 0.0266,
+      "vol_drop_p20_self": 0.0207,
+      "series_drop_m20_self": 0.0038,
+      "series_drop_p20_self": 0.0009,
+      "series_min_gt": 0.9474,
+      "series_max_gt": 0.9486,
+      "tilt_sim": [
+        0.8898,
+        0.8901,
+        0.8863,
+        0.8788
+      ],
+      "tilt_r1": [
+        72.83,
+        71.83,
+        72.33,
+        70.0
+      ],
+      "tilt_sim_drop_12": 0.011,
+      "tilt_r1_drop_12": 2.83,
+      "sensitivity_gt_vs_b3p": 7.0,
+      "sensitivity_self_vs_b3p": 5.78
     }
   },
   "audit": {
@@ -753,90 +936,126 @@
       "n_params": 4559352,
       "trainable_M": 4.559,
       "forbidden_keys": [],
-      "train_sec": null,
-      "sec_per_epoch": null,
-      "peak_vram_gb": null
+      "train_sec": 1284.5,
+      "sec_per_epoch": 160.6,
+      "peak_vram_gb": 9.12
     },
     "dd384_cs1_200": {
       "n_keys": 90,
       "n_params": 4559352,
       "trainable_M": 4.559,
       "forbidden_keys": [],
-      "train_sec": null,
-      "sec_per_epoch": null,
-      "peak_vram_gb": null
+      "train_sec": 1138.9,
+      "sec_per_epoch": 113.9,
+      "peak_vram_gb": 9.13
     },
     "dd384_cs0_200_dec1_only": {
       "n_keys": 90,
       "n_params": 4559352,
       "trainable_M": 4.559,
       "forbidden_keys": [],
-      "train_sec": null,
-      "sec_per_epoch": null,
-      "peak_vram_gb": null
+      "train_sec": 1011.3,
+      "sec_per_epoch": 126.4,
+      "peak_vram_gb": 9.06
     },
     "dd384_cs0_200_dec2_only": {
       "n_keys": 90,
       "n_params": 4559352,
       "trainable_M": 4.559,
       "forbidden_keys": [],
-      "train_sec": null,
-      "sec_per_epoch": null,
-      "peak_vram_gb": null
+      "train_sec": 693.9,
+      "sec_per_epoch": 86.7,
+      "peak_vram_gb": 6.5
     },
     "dd384_unseen1k": {
       "n_keys": 90,
       "n_params": 4559352,
       "trainable_M": 4.559,
       "forbidden_keys": [],
-      "train_sec": null,
-      "sec_per_epoch": null,
-      "peak_vram_gb": null
+      "train_sec": 2239.8,
+      "sec_per_epoch": 224.0,
+      "peak_vram_gb": 9.13
     },
     "dd384_ws1_u40": {
       "n_keys": 90,
       "n_params": 4559352,
       "trainable_M": 4.559,
       "forbidden_keys": [],
-      "train_sec": null,
-      "sec_per_epoch": null,
-      "peak_vram_gb": null
+      "train_sec": 1097.1,
+      "sec_per_epoch": 137.1,
+      "peak_vram_gb": 11.49
     },
     "c384_native_cs0_200": {
       "n_keys": 90,
       "n_params": 4559352,
       "trainable_M": 4.559,
       "forbidden_keys": [],
-      "train_sec": null,
-      "sec_per_epoch": null,
-      "peak_vram_gb": null
+      "train_sec": 729.2,
+      "sec_per_epoch": 91.1,
+      "peak_vram_gb": 9.68
     },
     "c384_native_cs1_200": {
       "n_keys": 90,
       "n_params": 4559352,
       "trainable_M": 4.559,
       "forbidden_keys": [],
-      "train_sec": null,
-      "sec_per_epoch": null,
-      "peak_vram_gb": null
+      "train_sec": 922.8,
+      "sec_per_epoch": 92.3,
+      "peak_vram_gb": 9.68
     },
     "c384_native_unseen1k": {
       "n_keys": 90,
       "n_params": 4559352,
       "trainable_M": 4.559,
       "forbidden_keys": [],
-      "train_sec": null,
-      "sec_per_epoch": null,
-      "peak_vram_gb": null
+      "train_sec": 1736.1,
+      "sec_per_epoch": 173.6,
+      "peak_vram_gb": 9.69
     },
     "c384_native_ws1_u40": {
       "n_keys": 90,
       "n_params": 4559352,
       "trainable_M": 4.559,
       "forbidden_keys": [],
-      "train_sec": null,
-      "sec_per_epoch": null,
-      "peak_vram_gb": null
+      "train_sec": 865.0,
+      "sec_per_epoch": 108.1,
+      "peak_vram_gb": 12.1
+    },
+    "b384_cs0_200": {
+      "n_keys": 90,
+      "n_params": 4559352,
+      "trainable_M": 4.559,
+      "forbidden_keys": [],
+      "train_sec": 629.6,
+      "sec_per_epoch": 78.7,
+      "peak_vram_gb": 6.32
+    },
+    "b384_cs1_200": {
+      "n_keys": 90,
+      "n_params": 4559352,
+      "trainable_M": 4.559,
+      "forbidden_keys": [],
+      "train_sec": 830.1,
+      "sec_per_epoch": 83.0,
+      "peak_vram_gb": 6.32
+    },
+    "b384_unseen1k": {
+      "n_keys": 90,
+      "n_params": 4559352,
+      "trainable_M": 4.559,
+      "forbidden_keys": [],
+      "train_sec": 1434.1,
+      "sec_per_epoch": 143.4,
+      "peak_vram_gb": 6.32
+    },
+    "b384_ws1_u40": {
+      "n_keys": 90,
+      "n_params": 4559352,
+      "trainable_M": 4.559,
+      "forbidden_keys": [],
+      "train_sec": 700.0,
+      "sec_per_epoch": 87.5,
+      "peak_vram_gb": 8.79
     }
   }
 }
