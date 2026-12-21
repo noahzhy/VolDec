@@ -35,7 +35,12 @@ from voldec.data.transforms import (
 )
 from voldec.eval.metrics import compute_retrieval_metrics, print_metrics_summary, save_metrics
 from voldec.models.diffusion_jepa_aux import DiffusionJEPADistillAux, FrozenDiffusionLatentTeacher
-from voldec.models.dual_decoder_aux import FrozenMultiStepShelfTeacher, LatentShelfDomainDecoder, LocCaDetailDecoder
+from voldec.models.dual_decoder_aux import (
+    AppearanceDomainDecoder,
+    FrozenMultiStepShelfTeacher,
+    LatentShelfDomainDecoder,
+    LocCaDetailDecoder,
+)
 from voldec.models.jepa_aux import LatentJEPAPredictor, sample_jepa_block_mask
 from voldec.models.siglip2_aux import SigLIP2TextAuxiliary, build_sku_text_prompt
 from voldec.models.voldec_net import decorrelation_loss, maxsim_score_matrix, patch_detail_infonce, supcon_loss
@@ -234,7 +239,12 @@ def main():
     ap.add_argument("--diff-weights", type=Path, default=Path("/datadrive/haoyu/VolDec/third_party/train-product-diffusion/assets/weights"))
     ap.add_argument("--diff-input-size", type=int, default=384, help="Input resolution for frozen Diffusion U-Net teacher (192 or 384)")
     ap.add_argument("--lambda-dec1", type=float, default=0.0, help="Weight for Dual-Decoder 1 (multi-step latent shelf domain-shift decoder on z_vol)")
+    ap.add_argument("--lambda-app", type=float, default=0.0, help="Weight for AppearanceDomainDecoder (4-step/2-step shelf global+style stats on z_series)")
     ap.add_argument("--lambda-dec2", type=float, default=0.0, help="Weight for Dual-Decoder 2 (LocCa micro-text & flavor localization decoder on z_detail)")
+    ap.add_argument("--dec2-no-ce", action="store_true", help="Disable closed-vocab CE in LocCaDetailDecoder (open-set Sigmoid alignment only)")
+    ap.add_argument("--unlock-shallow-ln-bias", action="store_true", help="Unlocked-V2: unfreeze shallow ViT LayerNorm & Linear bias params")
+    ap.add_argument("--shallow-layers", type=int, default=12, help="Number of shallow ViT blocks to unlock LN/Bias")
+    ap.add_argument("--lr-shallow", type=float, default=0.0, help="LR for unlocked shallow LN/Bias (0 -> 0.5 * lr_lora)")
     ap.add_argument("--lambda-vol", type=float, default=1.0)
     ap.add_argument("--lambda-detail", type=float, default=1.0)
     ap.add_argument("--beta-decorr", type=float, default=0.25)
@@ -376,7 +386,8 @@ def main():
     norm_std = (0.5, 0.5, 0.5) if is_siglip_bb else (0.229, 0.224, 0.225)
     print(
         f"[{args.run_name}] V4({args.backbone_type}) scenario={args.scenario} λ_siglip={args.lambda_siglip} λ_jepa={args.lambda_jepa} "
-        f"λ_diff_jepa={args.lambda_diff_jepa}(sz={args.diff_input_size}) λ_dec1={args.lambda_dec1} λ_dec2={args.lambda_dec2} ar_alpha={args.ar_alpha} homog={args.homog_max_warp} fill={args.letterbox_fill} "
+        f"λ_diff_jepa={args.lambda_diff_jepa}(sz={args.diff_input_size}) λ_dec1={args.lambda_dec1} λ_app={args.lambda_app} λ_dec2={args.lambda_dec2}(ce={not args.dec2_no_ce}) "
+        f"shallow={args.unlock_shallow_ln_bias}({args.shallow_layers}) ar_alpha={args.ar_alpha} homog={args.homog_max_warp} fill={args.letterbox_fill} "
         f"diff={args.diff_dir.name if args.diff_dir else 'None'}(max={args.diff_max_per_sku}) "
         f"init={args.init_from.parent.name if args.init_from else 'None'} "
         f"skus={len(sorted_train_skus)} fit={len(fit_records)} dev={len(dev_records)} val={len(val_records)} device={device}",
@@ -390,6 +401,8 @@ def main():
             lora_rank=args.lora_rank,
             ar_alpha=args.ar_alpha,
             use_ar_meta=True,
+            unlock_shallow_ln_bias=args.unlock_shallow_ln_bias,
+            shallow_layers=args.shallow_layers,
         ).to(device)
         arch_tag = "voldec_v4_siglip2"
     else:
@@ -439,28 +452,13 @@ def main():
 
     diff_teacher = None
     diff_aux = None
-    if args.lambda_diff_jepa > 0.0:
-        print(f"[{args.run_name}] Mounting FrozenDiffusionLatentTeacher(sz={args.diff_input_size}) from {args.diff_ckpt} (NO synthetic RGB gen!)", flush=True)
-        diff_teacher = FrozenDiffusionLatentTeacher(
-            checkpoint_path=args.diff_ckpt,
-            weights_dir=args.diff_weights,
-            grid=args.size // model.patch_size,
-            timesteps=(150, 230, 300),
-            input_size=args.diff_input_size,
-            micro_batch=16,
-        ).to(device).eval()
-        diff_aux = DiffusionJEPADistillAux(
-            route_to_idx=route_to_idx,
-            vol_grid_dim=256,
-            jepa_pred_dim=384,
-            teacher_dim=diff_teacher.teacher_dim,
-            jepa_weight=0.5 if jepa_aux is not None else 0.0,
-        ).to(device)
-
     shelf_teacher = None
     dec1_aux = None
-    if args.lambda_dec1 > 0.0:
-        print(f"[{args.run_name}] Mounting Dual-Decoder 1: FrozenMultiStepShelfTeacher(sz={args.diff_input_size}, ckpt={args.diff_ckpt.name}, 4-step cat / 2-step real) + LatentShelfDomainDecoder (NO RGB!)", flush=True)
+    app_dec = None
+
+    need_multi_teacher = (args.lambda_dec1 > 0.0) or (args.lambda_app > 0.0)
+    if need_multi_teacher:
+        print(f"[{args.run_name}] Mounting shared FrozenMultiStepShelfTeacher(sz={args.diff_input_size}, ckpt={args.diff_ckpt.name}, 4-step cat / 2-step real, NO RGB!)", flush=True)
         shelf_teacher = FrozenMultiStepShelfTeacher(
             checkpoint_path=args.diff_ckpt,
             weights_dir=args.diff_weights,
@@ -468,6 +466,31 @@ def main():
             input_size=args.diff_input_size,
             micro_batch=12,
         ).to(device).eval()
+
+    if args.lambda_diff_jepa > 0.0:
+        if shelf_teacher is None:
+            print(f"[{args.run_name}] Mounting FrozenDiffusionLatentTeacher(sz={args.diff_input_size}) from {args.diff_ckpt} (NO synthetic RGB gen!)", flush=True)
+            diff_teacher = FrozenDiffusionLatentTeacher(
+                checkpoint_path=args.diff_ckpt,
+                weights_dir=args.diff_weights,
+                grid=args.size // model.patch_size,
+                timesteps=(150, 230, 300),
+                input_size=args.diff_input_size,
+                micro_batch=16,
+            ).to(device).eval()
+            td_dim = diff_teacher.teacher_dim
+        else:
+            print(f"[{args.run_name}] Reusing shared FrozenMultiStepShelfTeacher for 1-step z_vol D-JEPA (zero duplicate VRAM!)", flush=True)
+            td_dim = shelf_teacher.teacher_dim
+        diff_aux = DiffusionJEPADistillAux(
+            route_to_idx=route_to_idx,
+            vol_grid_dim=256,
+            jepa_pred_dim=384,
+            teacher_dim=td_dim,
+            jepa_weight=0.5 if jepa_aux is not None else 0.0,
+        ).to(device)
+
+    if args.lambda_dec1 > 0.0:
         dec1_aux = LatentShelfDomainDecoder(
             route_to_idx=route_to_idx,
             in_dim=256,
@@ -477,9 +500,18 @@ def main():
             mask_ratio=0.25,
         ).to(device)
 
+    if args.lambda_app > 0.0:
+        print(f"[{args.run_name}] Mounting AppearanceDomainDecoder on z_series (4-step cat / 2-step real global+style stats, flavor=1.2/easy=1.0)", flush=True)
+        app_dec = AppearanceDomainDecoder(
+            route_to_idx=route_to_idx,
+            series_dim=model.series_dim,
+            teacher_dim=shelf_teacher.teacher_dim,
+            num_contexts=shelf_teacher.num_contexts,
+        ).to(device)
+
     dec2_aux = None
     if args.lambda_dec2 > 0.0:
-        print(f"[{args.run_name}] Mounting Dual-Decoder 2: LocCaDetailDecoder on {len(sorted_train_skus)} SKUs (train-only!)", flush=True)
+        print(f"[{args.run_name}] Mounting Dual-Decoder 2: LocCaDetailDecoder(use_ce={not args.dec2_no_ce}) on {len(sorted_train_skus)} SKUs (train-only!)", flush=True)
         dec2_aux = LocCaDetailDecoder(
             model_dir=args.siglip_dir,
             sorted_train_skus=sorted_train_skus,
@@ -488,6 +520,7 @@ def main():
             device=device,
             raw_dim=model.hidden_dim,
             detail_dim=model.detail_dim,
+            use_ce=(not args.dec2_no_ce),
         ).to(device)
         print(f"[{args.run_name}]   LocCa vocab_size={dec2_aux.vocab_size}, text_dim={dec2_aux.text_dim}", flush=True)
 
@@ -508,24 +541,22 @@ def main():
     )
     dl = DataLoader(ds, batch_sampler=sampler, num_workers=6, pin_memory=True)
 
-    lora_params = [p for n, p in model.named_parameters() if p.requires_grad and n.startswith("backbone.")]
+    lora_params = [p for n, p in model.named_parameters() if p.requires_grad and n.startswith("backbone.") and "lora_" in n]
+    shallow_params = [p for n, p in model.named_parameters() if p.requires_grad and n.startswith("backbone.") and "lora_" not in n]
     head_params = [p for n, p in model.named_parameters() if p.requires_grad and not n.startswith("backbone.")]
     aux_params = []
-    if siglip_aux is not None:
-        aux_params.extend([p for p in siglip_aux.parameters() if p.requires_grad])
-    if jepa_aux is not None:
-        aux_params.extend([p for p in jepa_aux.parameters() if p.requires_grad])
-    if diff_aux is not None:
-        aux_params.extend([p for p in diff_aux.parameters() if p.requires_grad])
-    if dec1_aux is not None:
-        aux_params.extend([p for p in dec1_aux.parameters() if p.requires_grad])
-    if dec2_aux is not None:
-        aux_params.extend([p for p in dec2_aux.parameters() if p.requires_grad])
+    for aux_mod in (siglip_aux, jepa_aux, diff_aux, dec1_aux, app_dec, dec2_aux):
+        if aux_mod is not None:
+            aux_params.extend([p for p in aux_mod.parameters() if p.requires_grad])
 
     param_groups = [
         {"params": lora_params, "lr": args.lr_lora, "weight_decay": args.weight_decay},
         {"params": head_params, "lr": args.lr_head, "weight_decay": args.weight_decay},
     ]
+    if shallow_params:
+        lr_sh = args.lr_shallow if args.lr_shallow > 0.0 else (0.5 * args.lr_lora)
+        print(f"[{args.run_name}] Unlocked shallow LN/Bias params: {sum(p.numel() for p in shallow_params)/1e3:.1f}K (lr={lr_sh:.2e}, wd=0.0)", flush=True)
+        param_groups.append({"params": shallow_params, "lr": lr_sh, "weight_decay": 0.0})
     if aux_params:
         param_groups.append({"params": aux_params, "lr": args.lr_head, "weight_decay": args.weight_decay})
 
@@ -534,7 +565,7 @@ def main():
     amp = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
     rt_micro = route_to_idx["type_microtext"]
     rt_flav = route_to_idx["flavor"]
-    all_grad_params = lora_params + head_params + aux_params
+    all_grad_params = lora_params + shallow_params + head_params + aux_params
 
     if device.type == "cuda":
         torch.cuda.reset_peak_memory_stats(device)
@@ -552,6 +583,8 @@ def main():
             diff_teacher.eval()
         if dec1_aux is not None:
             dec1_aux.train()
+        if app_dec is not None:
+            app_dec.train()
         if shelf_teacher is not None:
             shelf_teacher.eval()
         if dec2_aux is not None:
@@ -611,8 +644,11 @@ def main():
                     loss = loss + args.lambda_jepa * l_jepa
                     ep_l["jepa"].append(float(l_jepa.item()))
 
-                if diff_teacher is not None and diff_aux is not None:
-                    t_diff = diff_teacher(xv, norm_mean=norm_mean, norm_std=norm_std)
+                if diff_aux is not None:
+                    if diff_teacher is not None:
+                        t_diff = diff_teacher(xv, norm_mean=norm_mean, norm_std=norm_std)
+                    else:
+                        t_diff = shelf_teacher.extract_single_step_grid(xv, norm_mean=norm_mean, norm_std=norm_std)
                     l_djepa, d_stats = diff_aux(
                         out["vol_grid_tokens"], t_diff, pm, yr,
                         jepa_pred=jepa_pred, jepa_mask=jmask,
@@ -627,6 +663,14 @@ def main():
                     loss = loss + args.lambda_dec1 * l_d1
                     ep_l["dec1"].append(float(l_d1.item()))
                     ep_l["d1_act"].append(d1_st["dec1_active"])
+
+                if shelf_teacher is not None and app_dec is not None:
+                    g_tgt, s_tgt, a_ctx = shelf_teacher.extract_appearance_stats(xs, is_cat, norm_mean=norm_mean, norm_std=norm_std)
+                    l_app, app_st = app_dec(out["z_series"], g_tgt, s_tgt, a_ctx, is_cat, yr)
+                    loss = loss + args.lambda_app * l_app
+                    ep_l["app"].append(float(l_app.item()))
+                    ep_l["app_g"].append(app_st["app_global"])
+                    ep_l["app_s"].append(app_st["app_style"])
 
                 if dec2_aux is not None:
                     l_d2, d2_st = dec2_aux(out["raw_patches"], out["z_detail"], pm, out["det_mask"], ys, yc, yr)
@@ -653,12 +697,13 @@ def main():
             jepa_s = f", jepa={np.mean(ep_l['jepa']):.3f}" if "jepa" in ep_l else ""
             dj_s = f", djepa={np.mean(ep_l['djepa']):.3f}" if "djepa" in ep_l else ""
             d1_s = f", d1={np.mean(ep_l['dec1']):.3f}" if "dec1" in ep_l else ""
+            ap_s = f", app={np.mean(ep_l['app']):.3f}(g={np.mean(ep_l['app_g']):.2f}/s={np.mean(ep_l['app_s']):.2f})" if "app" in ep_l else ""
             d2_s = f", d2={np.mean(ep_l['dec2']):.3f}(ce={np.mean(ep_l['d2_ce']):.2f}/al={np.mean(ep_l['d2_al']):.2f})" if "dec2" in ep_l else ""
             print(
                 f"[{args.run_name}] Ep {ep:02d}/{args.epochs} ({time.time()-t0:.0f}s) | "
                 f"loss={np.mean(ep_l['total']):.4f} (ser={np.mean(ep_l['ser']):.3f}, "
                 f"vol={np.mean(ep_l['vol']):.3f}, dec={np.mean(ep_l['dec']):.3f}, "
-                f"det={np.mean(ep_l['det']):.3f}{sig_s}{jepa_s}{dj_s}{d1_s}{d2_s})",
+                f"det={np.mean(ep_l['det']):.3f}{sig_s}{jepa_s}{dj_s}{d1_s}{ap_s}{d2_s})",
                 flush=True,
             )
         history.append({"epoch": ep, **{k: round(float(np.mean(v)), 5) for k, v in ep_l.items()}})
@@ -670,13 +715,13 @@ def main():
         diff_teacher.remove_hooks()
     if shelf_teacher is not None:
         shelf_teacher.remove_hooks()
-    del siglip_aux, jepa_aux, diff_teacher, diff_aux, shelf_teacher, dec1_aux, dec2_aux
+    del siglip_aux, jepa_aux, diff_teacher, diff_aux, shelf_teacher, dec1_aux, app_dec, dec2_aux
     torch.cuda.empty_cache()
 
     enc_state = model.trainable_state_dict()
     forbidden = [
         k for k in enc_state
-        if any(t in k.lower() for t in ("siglip", "jepa", "text", "predictor", "diff", "unet", "taesd", "dec1", "dec2", "locca", "shelf"))
+        if any(t in k.lower() for t in ("siglip", "jepa", "text", "predictor", "diff", "unet", "taesd", "dec1", "dec2", "locca", "shelf", "app_dec", "appearance"))
     ]
     assert len(forbidden) == 0, f"Auxiliary keys leaked into inference checkpoint: {forbidden}"
 
@@ -741,9 +786,13 @@ def main():
         "lambda_jepa": args.lambda_jepa,
         "lambda_diff_jepa": args.lambda_diff_jepa,
         "lambda_dec1": args.lambda_dec1,
+        "lambda_app": args.lambda_app,
         "lambda_dec2": args.lambda_dec2,
-        "diff_input_size": args.diff_input_size if (args.lambda_diff_jepa > 0.0 or args.lambda_dec1 > 0.0) else 0,
-        "diff_ckpt": str(args.diff_ckpt) if (args.lambda_diff_jepa > 0.0 or args.lambda_dec1 > 0.0) else None,
+        "dec2_no_ce": bool(args.dec2_no_ce),
+        "unlock_shallow_ln_bias": bool(args.unlock_shallow_ln_bias),
+        "shallow_layers": int(args.shallow_layers) if args.unlock_shallow_ln_bias else 0,
+        "diff_input_size": args.diff_input_size if (args.lambda_diff_jepa > 0.0 or args.lambda_dec1 > 0.0 or args.lambda_app > 0.0) else 0,
+        "diff_ckpt": str(args.diff_ckpt) if (args.lambda_diff_jepa > 0.0 or args.lambda_dec1 > 0.0 or args.lambda_app > 0.0) else None,
         "init_from": str(args.init_from) if args.init_from else None,
         "ar_alpha": args.ar_alpha,
         "homog_max_warp": args.homog_max_warp,

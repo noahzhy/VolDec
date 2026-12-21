@@ -35,6 +35,8 @@ class VolDecNetV4SigLIP2(nn.Module):
         detail_grid: int = 8,
         ar_alpha: float = 0.10,
         use_ar_meta: bool = True,
+        unlock_shallow_ln_bias: bool = False,
+        shallow_layers: int = 12,
     ):
         super().__init__()
         self.backbone_name = backbone_name
@@ -44,6 +46,8 @@ class VolDecNetV4SigLIP2(nn.Module):
         self.detail_grid = detail_grid
         self.ar_alpha = ar_alpha
         self.use_ar_meta = use_ar_meta
+        self.unlock_shallow_ln_bias = bool(unlock_shallow_ln_bias)
+        self.shallow_layers = int(shallow_layers)
 
         self.backbone = SiglipVisionModel.from_pretrained(backbone_name, local_files_only=True)
         cfg = self.backbone.config
@@ -56,6 +60,21 @@ class VolDecNetV4SigLIP2(nn.Module):
         # Freeze 100% of base SigLIP 2 vision weights
         for p in self.backbone.parameters():
             p.requires_grad = False
+
+        # Optional Unlocked-V2: unfreeze shallow patch_embedding.bias + shallow LayerNorm & Linear bias
+        if self.unlock_shallow_ln_bias:
+            vm_init = self.backbone.vision_model
+            if vm_init.embeddings.patch_embedding.bias is not None:
+                vm_init.embeddings.patch_embedding.bias.requires_grad = True
+            for blk in vm_init.encoder.layers[: self.shallow_layers]:
+                for mod in blk.modules():
+                    if isinstance(mod, nn.LayerNorm):
+                        if mod.weight is not None:
+                            mod.weight.requires_grad = True
+                        if mod.bias is not None:
+                            mod.bias.requires_grad = True
+                    elif isinstance(mod, nn.Linear) and mod.bias is not None:
+                        mod.bias.requires_grad = True
 
         # Inject LoRA into self_attn.{q_proj, k_proj, v_proj, out_proj} of last N layers
         if lora_last_n > 0:
@@ -124,10 +143,12 @@ class VolDecNetV4SigLIP2(nn.Module):
         n_lora = self.lora_last_n
         split_idx = len(layers) - n_lora if n_lora > 0 else len(layers)
 
-        with torch.no_grad():
+        use_ckpt = self.training and torch.is_grad_enabled()
+        if self.unlock_shallow_ln_bias and torch.is_grad_enabled():
+            # Full-depth autograd with gradient checkpointing so shallow LN/Bias receive gradients safely.
             target_dtype = emb.patch_embedding.weight.dtype
             pv = pixel_values.to(dtype=target_dtype)
-            patch_embeds = emb.patch_embedding(pv).flatten(2).transpose(1, 2)  # (B, 576, 768)
+            patch_embeds = emb.patch_embedding(pv).flatten(2).transpose(1, 2)
             if bool_masked_pos is not None:
                 if mask_token is None:
                     mt = torch.zeros(1, 1, patch_embeds.shape[-1], device=patch_embeds.device, dtype=patch_embeds.dtype)
@@ -135,19 +156,37 @@ class VolDecNetV4SigLIP2(nn.Module):
                     mt = mask_token.to(device=patch_embeds.device, dtype=patch_embeds.dtype)
                 patch_embeds = torch.where(bool_masked_pos.unsqueeze(-1), mt, patch_embeds)
             hidden = patch_embeds + emb.position_embedding(emb.position_ids)
-            for layer_module in layers[:split_idx]:
-                hidden = layer_module(hidden, attention_mask=None)
-
-        if n_lora > 0:
-            hidden = hidden.detach()
-            use_ckpt = self.training and torch.is_grad_enabled()
-            for layer_module in layers[split_idx:]:
+            for layer_module in layers:
                 if use_ckpt:
                     def _run_blk(h_in, mod=layer_module):
                         return mod(h_in, attention_mask=None)
                     hidden = torch.utils.checkpoint.checkpoint(_run_blk, hidden, use_reentrant=False)
                 else:
                     hidden = layer_module(hidden, attention_mask=None)
+        else:
+            with torch.no_grad():
+                target_dtype = emb.patch_embedding.weight.dtype
+                pv = pixel_values.to(dtype=target_dtype)
+                patch_embeds = emb.patch_embedding(pv).flatten(2).transpose(1, 2)  # (B, 576, 768)
+                if bool_masked_pos is not None:
+                    if mask_token is None:
+                        mt = torch.zeros(1, 1, patch_embeds.shape[-1], device=patch_embeds.device, dtype=patch_embeds.dtype)
+                    else:
+                        mt = mask_token.to(device=patch_embeds.device, dtype=patch_embeds.dtype)
+                    patch_embeds = torch.where(bool_masked_pos.unsqueeze(-1), mt, patch_embeds)
+                hidden = patch_embeds + emb.position_embedding(emb.position_ids)
+                for layer_module in layers[:split_idx]:
+                    hidden = layer_module(hidden, attention_mask=None)
+
+            if n_lora > 0:
+                hidden = hidden.detach()
+                for layer_module in layers[split_idx:]:
+                    if use_ckpt:
+                        def _run_blk(h_in, mod=layer_module):
+                            return mod(h_in, attention_mask=None)
+                        hidden = torch.utils.checkpoint.checkpoint(_run_blk, hidden, use_reentrant=False)
+                    else:
+                        hidden = layer_module(hidden, attention_mask=None)
 
         patch_toks = vm.post_layernorm(hidden)
         pooler = vm.head(patch_toks) if vm.use_head else patch_toks.mean(dim=1)

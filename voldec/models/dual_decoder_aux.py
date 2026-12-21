@@ -217,6 +217,234 @@ class FrozenMultiStepShelfTeacher(nn.Module):
             out[idx_r] = self._run_ddim_group(lat[idx_r], guide[idx_r], ctx_ids[idx_r], self.real_times)
         return out, ctx_ids
 
+    def _run_appearance_chunk(
+        self,
+        lat: torch.Tensor,
+        guide: torch.Tensor,
+        ctx_ids: torch.Tensor,
+        times: tuple[int, ...],
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Run multi-step DDIM to t=90 and return (global_feat (mb, 960), style_feat (mb, 1920))."""
+        device = lat.device
+        B = lat.shape[0]
+        a0 = self.net.alpha[times[0]].to(device=device, dtype=torch.float32)
+        z = a0.sqrt() * lat + (1.0 - a0).sqrt() * torch.randn_like(lat)
+        anchor = 0.035 + 0.27 * guide
+        use_bf16 = device.type == "cuda" and torch.cuda.is_bf16_supported()
+
+        for step_idx, (t_val, next_t) in enumerate(zip(times, times[1:] + (0,))):
+            a = self.net.alpha[t_val].to(device=device, dtype=torch.float32)
+            b = self.net.alpha[next_t].to(device=device, dtype=torch.float32)
+            ts = torch.full((B,), t_val, device=device, dtype=torch.long)
+            self._feats.clear()
+            if use_bf16:
+                with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+                    eps = self.net.epsilon(z, ts, lat, guide, ctx_ids)
+            else:
+                with torch.amp.autocast("cuda", enabled=False):
+                    eps = self.net.epsilon(z, ts, lat, guide, ctx_ids)
+            eps = eps.float()
+            if step_idx == len(times) - 1:
+                f1 = self._feats.pop("up1").float()  # (mb, 640, 48, 48)
+                f2 = self._feats.pop("up2").float()  # (mb, 320, 48, 48)
+                g1 = F.normalize(f1, dim=1).mean(dim=(2, 3))
+                g2 = F.normalize(f2, dim=1).mean(dim=(2, 3))
+                g_feat = F.normalize(torch.cat([g1, g2], dim=1), dim=-1)  # (mb, 960)
+                mu = torch.cat([f1.mean(dim=(2, 3)), f2.mean(dim=(2, 3))], dim=1)
+                sd = torch.cat([f1.std(dim=(2, 3), unbiased=False), f2.std(dim=(2, 3), unbiased=False)], dim=1)
+                s_feat = torch.cat([F.normalize(mu, dim=-1), F.normalize(sd, dim=-1)], dim=1)  # (mb, 1920)
+                return g_feat, s_feat
+            x0 = (z - (1.0 - a).sqrt() * eps) / a.sqrt()
+            x0 = torch.lerp(x0, lat, anchor)
+            z = b.sqrt() * x0 + (1.0 - b).sqrt() * eps
+        raise RuntimeError("Appearance DDIM loop exited unexpectedly")
+
+    def _run_appearance_group(self, lat, guide, ctx_ids, times):
+        B = lat.shape[0]
+        if B <= self.micro_batch:
+            return self._run_appearance_chunk(lat, guide, ctx_ids, times)
+        gs, ss = [], []
+        for s in range(0, B, self.micro_batch):
+            e = min(B, s + self.micro_batch)
+            g, st = self._run_appearance_chunk(lat[s:e], guide[s:e], ctx_ids[s:e], times)
+            gs.append(g)
+            ss.append(st)
+        return torch.cat(gs, dim=0), torch.cat(ss, dim=0)
+
+    def _encode_lat_guide(self, x_norm, norm_mean, norm_std):
+        device = x_norm.device
+        B = x_norm.shape[0]
+        mean = torch.tensor(norm_mean, device=device, dtype=torch.float32).view(1, 3, 1, 1)
+        std = torch.tensor(norm_std, device=device, dtype=torch.float32).view(1, 3, 1, 1)
+        rgb01 = (x_norm.float() * std + mean).clamp(0.0, 1.0)
+        x_in = rgb01 * 2.0 - 1.0
+        if x_in.shape[-2] != self.input_size or x_in.shape[-1] != self.input_size:
+            x_in = F.interpolate(x_in, size=(self.input_size, self.input_size), mode="bilinear", align_corners=False)
+        with torch.amp.autocast("cuda", enabled=False):
+            ae_dtype = next(self.net.ae.parameters()).dtype
+            lat_parts, guide_parts = [], []
+            for s in range(0, B, self.micro_batch):
+                xc = x_in[s : s + self.micro_batch]
+                lat_parts.append(self.net.ae.encode(xc.to(dtype=ae_dtype)).latents.float())
+                guide_parts.append(F.avg_pool2d(self.net.edges(xc.float()), 8))
+            lat = torch.cat(lat_parts, dim=0)
+            guide = torch.cat(guide_parts, dim=0)
+        return lat, guide
+
+    @torch.no_grad()
+    def extract_appearance_stats(
+        self,
+        x_norm: torch.Tensor,
+        is_catalog: torch.Tensor,
+        norm_mean: tuple[float, float, float] = (0.5, 0.5, 0.5),
+        norm_std: tuple[float, float, float] = (0.5, 0.5, 0.5),
+    ):
+        """4-step (catalog) / 2-step (real) DDIM at t=90 -> (global_feat (B, 960), style_feat (B, 1920), ctx_ids (B,))."""
+        device = x_norm.device
+        B = x_norm.shape[0]
+        lat, guide = self._encode_lat_guide(x_norm, norm_mean, norm_std)
+        ctx_ids = torch.randint(0, self.num_contexts, (B,), device=device, dtype=torch.long)
+        is_cat = is_catalog.to(device=device, dtype=torch.bool)
+        g_out = torch.empty(B, self.teacher_dim, device=device, dtype=torch.float32)
+        s_out = torch.empty(B, self.teacher_dim * 2, device=device, dtype=torch.float32)
+        if bool(is_cat.any()):
+            idx_c = torch.where(is_cat)[0]
+            gc, sc = self._run_appearance_group(lat[idx_c], guide[idx_c], ctx_ids[idx_c], self.catalog_times)
+            g_out[idx_c], s_out[idx_c] = gc, sc
+        if bool((~is_cat).any()):
+            idx_r = torch.where(~is_cat)[0]
+            gr, sr = self._run_appearance_group(lat[idx_r], guide[idx_r], ctx_ids[idx_r], self.real_times)
+            g_out[idx_r], s_out[idx_r] = gr, sr
+        return g_out, s_out, ctx_ids
+
+    @torch.no_grad()
+    def extract_single_step_grid(
+        self,
+        x_norm: torch.Tensor,
+        norm_mean: tuple[float, float, float] = (0.5, 0.5, 0.5),
+        norm_std: tuple[float, float, float] = (0.5, 0.5, 0.5),
+        timesteps: tuple[int, ...] = (150, 230, 300),
+    ) -> torch.Tensor:
+        """Single-step native D-JEPA grid extraction (shared U-Net, ZERO duplicate VRAM, NO ae.decode())."""
+        device = x_norm.device
+        B = x_norm.shape[0]
+        lat, guide = self._encode_lat_guide(x_norm, norm_mean, norm_std)
+        use_bf16 = device.type == "cuda" and torch.cuda.is_bf16_supported()
+        ts_choices = torch.tensor(timesteps, device=device, dtype=torch.long)
+        chunks = []
+        for s in range(0, B, self.micro_batch):
+            e = min(B, s + self.micro_batch)
+            lc, gc = lat[s:e], guide[s:e]
+            mb = lc.shape[0]
+            t = ts_choices[torch.randint(0, len(ts_choices), (mb,), device=device)]
+            a = self.net.alpha[t].to(device=device, dtype=torch.float32).view(mb, 1, 1, 1)
+            noisy = a.sqrt() * lc + (1.0 - a).sqrt() * torch.randn_like(lc)
+            ctx_ids = torch.randint(0, self.num_contexts, (mb,), device=device, dtype=torch.long)
+            self._feats.clear()
+            if use_bf16:
+                with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+                    _ = self.net.epsilon(noisy, t, lc, gc, ctx_ids)
+            else:
+                with torch.amp.autocast("cuda", enabled=False):
+                    _ = self.net.epsilon(noisy, t, lc, gc, ctx_ids)
+            f1 = self._feats.pop("up1").float()
+            f2 = self._feats.pop("up2").float()
+            if f1.shape[-2] != self.grid or f1.shape[-1] != self.grid:
+                f1 = F.adaptive_avg_pool2d(f1, (self.grid, self.grid))
+            if f2.shape[-2] != self.grid or f2.shape[-1] != self.grid:
+                f2 = F.adaptive_avg_pool2d(f2, (self.grid, self.grid))
+            feat = torch.cat([F.normalize(f1, dim=1), F.normalize(f2, dim=1)], dim=1)
+            chunks.append(feat.flatten(2).transpose(1, 2).contiguous())
+        return torch.cat(chunks, dim=0)
+
+
+class AppearanceDomainDecoder(nn.Module):
+    """Training-ONLY 4-step/2-step shelf appearance & style-stat domain-shift decoder for z_series.
+
+    Reads ONLY z_series (B, 1024) -> strictly isolated from vol_head and detail_head!
+    Sample routing weights: flavor=1.2, easy=1.0, type_ar=0.8, type_microtext=0.6.
+    """
+
+    DEFAULT_ROUTE_WEIGHTS = {
+        "flavor": 1.2,
+        "easy": 1.0,
+        "type_ar": 0.8,
+        "type_microtext": 0.6,
+    }
+
+    def __init__(
+        self,
+        route_to_idx: dict[str, int],
+        series_dim: int = 1024,
+        teacher_dim: int = 960,
+        hidden_dim: int = 512,
+        num_contexts: int = 4,
+        route_weights: dict[str, float] | None = None,
+    ):
+        super().__init__()
+        self.series_dim = int(series_dim)
+        self.teacher_dim = int(teacher_dim)
+        self.in_scale = math.sqrt(float(series_dim))  # restore unit-variance scale for L2-normed z_series before LN/MLP
+        rw_map = dict(self.DEFAULT_ROUTE_WEIGHTS)
+        if route_weights:
+            rw_map.update(route_weights)
+        w_vec = torch.zeros(len(route_to_idx), dtype=torch.float32)
+        for name, idx in route_to_idx.items():
+            w_vec[idx] = float(rw_map.get(name, 1.0))
+        self.register_buffer("route_weight_table", w_vec, persistent=False)
+
+        self.shelf_cond_embed = nn.Embedding(num_contexts, series_dim)
+        self.domain_embed = nn.Embedding(2, series_dim)
+        self.mlp = nn.Sequential(
+            nn.LayerNorm(series_dim),
+            nn.Linear(series_dim, hidden_dim),
+            nn.GELU(),
+            nn.Dropout(0.05),
+            nn.LayerNorm(hidden_dim),
+        )
+        self.global_head = nn.Linear(hidden_dim, teacher_dim)
+        self.style_head = nn.Linear(hidden_dim, teacher_dim * 2)
+
+    @staticmethod
+    def _cos_smoothl1(pred: torch.Tensor, tgt: torch.Tensor) -> torch.Tensor:
+        p = F.normalize(pred.float(), dim=-1)
+        t = F.normalize(tgt.detach().float(), dim=-1)
+        cos_l = 1.0 - (p * t).sum(dim=-1)
+        l1_l = F.smooth_l1_loss(p, t, beta=0.5, reduction="none").mean(dim=-1)
+        return cos_l + 0.5 * l1_l
+
+    def forward(
+        self,
+        z_series: torch.Tensor,
+        global_target: torch.Tensor,
+        style_target: torch.Tensor,
+        ctx_ids: torch.Tensor,
+        is_catalog: torch.Tensor,
+        route_labels: torch.Tensor,
+    ):
+        device = z_series.device
+        cond = (
+            self.shelf_cond_embed(ctx_ids.to(device=device)).to(dtype=z_series.dtype)
+            + self.domain_embed(is_catalog.to(device=device, dtype=torch.long)).to(dtype=z_series.dtype)
+        )
+        # Scale L2-normed z_series back to unit variance so gradients into backbone LoRA match L_main magnitude
+        h = self.mlp(z_series * self.in_scale + cond)
+        pred_g = self.global_head(h)
+        pred_s = self.style_head(h)
+        td = self.teacher_dim
+
+        l_g = self._cos_smoothl1(pred_g, global_target)
+        l_mu = self._cos_smoothl1(pred_s[:, :td], style_target[:, :td])
+        l_sd = self._cos_smoothl1(pred_s[:, td:], style_target[:, td:])
+        l_st = 0.5 * (l_mu + l_sd)
+
+        sw = self.route_weight_table.to(device=device)[route_labels]
+        denom = sw.sum().clamp(min=1e-6)
+        loss_g = (l_g * sw).sum() / denom
+        loss_s = (l_st * sw).sum() / denom
+        loss = 0.5 * loss_g + 0.5 * loss_s
+        return loss, {"app_global": float(loss_g.detach().item()), "app_style": float(loss_s.detach().item())}
+
 
 class LatentShelfDomainDecoder(nn.Module):
     """Decoder 1: Predicts multi-step shelf-domain U-Net latent features from z_vol grid tokens.
@@ -470,16 +698,19 @@ class LocCaDetailDecoder(nn.Module):
         max_seq_len: int = 16,
         twin_weight: float = 3.0,
         route_weights: dict[str, float] | None = None,
+        use_ce: bool = True,
     ):
         super().__init__()
+        self.use_ce = bool(use_ce)
         meta = build_locca_metadata(sorted_train_skus, sku_meta, max_seq_len=max_seq_len)
-        self.vocab_size = len(meta["vocab"])
+        self.vocab_size = len(meta["vocab"]) if self.use_ce else 0
         self.pad_id = int(meta["pad_id"])
         self.max_seq_len = int(max_seq_len)
         self.twin_weight = float(twin_weight)
 
-        self.register_buffer("seq_ids", meta["seq_ids"], persistent=False)
-        self.register_buffer("seq_weights", meta["seq_weights"], persistent=False)
+        if self.use_ce:
+            self.register_buffer("seq_ids", meta["seq_ids"], persistent=False)
+            self.register_buffer("seq_weights", meta["seq_weights"], persistent=False)
 
         rw_map = dict(self.DEFAULT_ROUTE_WEIGHTS)
         if route_weights:
@@ -499,22 +730,23 @@ class LocCaDetailDecoder(nn.Module):
         self.det_proj = nn.Sequential(nn.LayerNorm(detail_dim), nn.Linear(detail_dim, d_model))
         self.mem_type_emb = nn.Embedding(2, d_model)  # 0=raw_patch, 1=z_detail
 
-        # Autoregressive LocCa text decoder
-        self.tok_emb = nn.Embedding(self.vocab_size, d_model, padding_idx=self.pad_id)
-        self.pos_emb = nn.Parameter(torch.zeros(1, max_seq_len, d_model))
-        nn.init.trunc_normal_(self.pos_emb, std=0.02)
-        dec_layer = nn.TransformerDecoderLayer(
-            d_model=d_model,
-            nhead=nhead,
-            dim_feedforward=d_model * 2,
-            dropout=0.05,
-            activation="gelu",
-            batch_first=True,
-            norm_first=True,
-        )
-        self.text_decoder = nn.TransformerDecoder(dec_layer, num_layers=num_layers)
-        self.lm_norm = nn.LayerNorm(d_model)
-        self.lm_head = nn.Linear(d_model, self.vocab_size)
+        # Autoregressive LocCa text decoder (skipped when use_ce=False for open-set alignment!)
+        if self.use_ce:
+            self.tok_emb = nn.Embedding(self.vocab_size, d_model, padding_idx=self.pad_id)
+            self.pos_emb = nn.Parameter(torch.zeros(1, max_seq_len, d_model))
+            nn.init.trunc_normal_(self.pos_emb, std=0.02)
+            dec_layer = nn.TransformerDecoderLayer(
+                d_model=d_model,
+                nhead=nhead,
+                dim_feedforward=d_model * 2,
+                dropout=0.05,
+                activation="gelu",
+                batch_first=True,
+                norm_first=True,
+            )
+            self.text_decoder = nn.TransformerDecoder(dec_layer, num_layers=num_layers)
+            self.lm_norm = nn.LayerNorm(d_model)
+            self.lm_head = nn.Linear(d_model, self.vocab_size)
 
         # Local attribute localization queries (spec micro-text query + flavor keyword query)
         self.attr_queries = nn.Parameter(torch.zeros(1, 2, d_model))
@@ -524,18 +756,21 @@ class LocCaDetailDecoder(nn.Module):
         self.log_scale = nn.Parameter(torch.tensor(math.log(10.0), dtype=torch.float32))
         self.bias = nn.Parameter(torch.tensor(-4.0, dtype=torch.float32))
 
-    def _pairwise_sigmoid_align(self, vis_emb, txt_emb, y_vis, y_txt, c_vis, c_txt):
+    def _pairwise_sigmoid_align(self, vis_emb, txt_emb, y_vis, y_txt, c_vis, c_txt, sample_weights=None):
         scale = torch.exp(self.log_scale.clamp(math.log(2.0), math.log(50.0)))
         logits = scale * (vis_emb @ txt_emb.T) + self.bias
         same_sku = y_vis.unsqueeze(1) == y_txt.unsqueeze(0)
         targets = torch.where(same_sku, 1.0, -1.0)
         hard_neg = (c_vis.unsqueeze(1) == c_txt.unsqueeze(0)) & (~same_sku)
         weights = torch.where(hard_neg, self.twin_weight, 1.0)
+        if sample_weights is not None:
+            weights = weights * sample_weights.unsqueeze(1)
         loss_mat = F.softplus(-targets * logits) * weights
         pos_m = same_sku.float()
         neg_m = (~same_sku).float()
-        pos_l = (loss_mat * pos_m).sum() / pos_m.sum().clamp(min=1.0)
-        neg_l = (loss_mat * neg_m * weights).sum() / (neg_m * weights).sum().clamp(min=1.0)
+        pos_w = pos_m * (sample_weights.unsqueeze(1) if sample_weights is not None else 1.0)
+        pos_l = (loss_mat * pos_m).sum() / pos_w.sum().clamp(min=1.0)
+        neg_l = (loss_mat * neg_m).sum() / (neg_m * weights).sum().clamp(min=1.0)
         return 0.5 * (pos_l + neg_l)
 
     def forward(
@@ -563,36 +798,40 @@ class LocCaDetailDecoder(nn.Module):
             mem_valid[all_pad, 0] = True
         mem_kpm = ~mem_valid  # True = ignored by MultiheadAttention
 
-        # 1. Autoregressive micro-text & flavor keyword prediction (weighted CE)
-        seqs = self.seq_ids.to(device=device)[sku_labels]      # (B, L)
-        swts = self.seq_weights.to(device=device)[sku_labels]  # (B, L)
-        inp_ids = seqs[:, :-1]   # (B, L-1)
-        tgt_ids = seqs[:, 1:]    # (B, L-1)
-        tgt_wts = swts[:, 1:]    # (B, L-1)
-        T = inp_ids.shape[1]
-
-        tgt_emb = self.tok_emb(inp_ids) + self.pos_emb[:, :T, :].to(dtype=memory.dtype)
-        causal_mask = torch.triu(torch.ones(T, T, device=device, dtype=torch.bool), diagonal=1)
-        dec_out = self.text_decoder(
-            tgt=tgt_emb,
-            memory=memory,
-            tgt_mask=causal_mask,
-            memory_key_padding_mask=mem_kpm,
-        )
-        logits = self.lm_head(self.lm_norm(dec_out)).float()  # (B, T, V)
-        ce_tok = F.cross_entropy(
-            logits.reshape(-1, self.vocab_size),
-            tgt_ids.reshape(-1),
-            ignore_index=self.pad_id,
-            reduction="none",
-            label_smoothing=0.05,
-        ).view(B, T)
-
         rw = self.route_weight_table.to(device=device)[route_labels]  # (B,)
-        eff_w = tgt_wts * rw.unsqueeze(1)
-        l_ce = (ce_tok * eff_w).sum() / eff_w.sum().clamp(min=1e-6)
 
-        # 2. Local cross-attention attribute query alignment (SigLIP 2 attribute embeddings)
+        # 1. Optional autoregressive micro-text & flavor keyword prediction (closed-vocab CE)
+        l_ce_val = 0.0
+        l_ce = None
+        if self.use_ce:
+            seqs = self.seq_ids.to(device=device)[sku_labels]      # (B, L)
+            swts = self.seq_weights.to(device=device)[sku_labels]  # (B, L)
+            inp_ids = seqs[:, :-1]   # (B, L-1)
+            tgt_ids = seqs[:, 1:]    # (B, L-1)
+            tgt_wts = swts[:, 1:]    # (B, L-1)
+            T = inp_ids.shape[1]
+
+            tgt_emb = self.tok_emb(inp_ids) + self.pos_emb[:, :T, :].to(dtype=memory.dtype)
+            causal_mask = torch.triu(torch.ones(T, T, device=device, dtype=torch.bool), diagonal=1)
+            dec_out = self.text_decoder(
+                tgt=tgt_emb,
+                memory=memory,
+                tgt_mask=causal_mask,
+                memory_key_padding_mask=mem_kpm,
+            )
+            logits = self.lm_head(self.lm_norm(dec_out)).float()  # (B, T, V)
+            ce_tok = F.cross_entropy(
+                logits.reshape(-1, self.vocab_size),
+                tgt_ids.reshape(-1),
+                ignore_index=self.pad_id,
+                reduction="none",
+                label_smoothing=0.05,
+            ).view(B, T)
+            eff_w = tgt_wts * rw.unsqueeze(1)
+            l_ce = (ce_tok * eff_w).sum() / eff_w.sum().clamp(min=1e-6)
+            l_ce_val = float(l_ce.detach().item())
+
+        # 2. Open-set local cross-attention attribute query alignment (SigLIP 2 attribute embeddings)
         q = self.attr_queries.to(dtype=memory.dtype).expand(B, -1, -1)
         q_out, _ = self.attr_xattn(q, memory, memory, key_padding_mask=mem_kpm, need_weights=False)
         vis_attr = F.normalize(self.attr_proj(q_out.reshape(B, -1)).float(), dim=-1)
@@ -601,7 +840,10 @@ class LocCaDetailDecoder(nn.Module):
         uniq_clusters = torch.zeros_like(uniq_skus)
         uniq_clusters[first_idx] = cluster_labels
         txt_attr = self.attr_text_emb[uniq_skus.cpu()].to(device=device, dtype=torch.float32)
-        l_align = self._pairwise_sigmoid_align(vis_attr, txt_attr, sku_labels, uniq_skus, cluster_labels, uniq_clusters)
+        l_align = self._pairwise_sigmoid_align(
+            vis_attr, txt_attr, sku_labels, uniq_skus, cluster_labels, uniq_clusters,
+            sample_weights=(None if self.use_ce else rw),
+        )
 
-        loss = 0.5 * l_ce + 0.5 * l_align
-        return loss, {"dec2_ce": float(l_ce.detach().item()), "dec2_align": float(l_align.detach().item()), "vocab": self.vocab_size}
+        loss = (0.5 * l_ce + 0.5 * l_align) if self.use_ce else l_align
+        return loss, {"dec2_ce": l_ce_val, "dec2_align": float(l_align.detach().item()), "vocab": self.vocab_size}
