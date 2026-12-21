@@ -206,7 +206,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", type=Path, default=Path("/datadrive/haoyu/VolDec"))
     ap.add_argument("--run-name", required=True)
-    ap.add_argument("--scenario", choices=["seen", "oneshot", "unseen40", "zeroshot200", "oneshot200", "oneshot_unseen40"], default="seen")
+    ap.add_argument("--scenario", choices=["seen", "oneshot", "unseen40", "zeroshot200", "oneshot200", "zeroshot_unseen40", "oneshot_unseen40"], default="seen")
     ap.add_argument("--backbone-type", choices=["dinov3", "siglip2"], default="dinov3")
     ap.add_argument("--backbone", default="/datadrive/haoyu/VolDec/models/Cat2Real-DINOv3-384")
     ap.add_argument("--siglip-dir", default="/datadrive/haoyu/VolDec/models/siglip2-base-patch16-224")
@@ -230,6 +230,7 @@ def main():
     ap.add_argument("--lambda-diff-jepa", type=float, default=0.0, help="Weight for frozen Diffusion U-Net latent D-JEPA distillation")
     ap.add_argument("--diff-ckpt", type=Path, default=Path("/datadrive/haoyu/VolDec/results/1k/diffusion_full1k/fit/refiner.pt"))
     ap.add_argument("--diff-weights", type=Path, default=Path("/datadrive/haoyu/VolDec/third_party/train-product-diffusion/assets/weights"))
+    ap.add_argument("--diff-input-size", type=int, default=192, help="Input resolution for frozen Diffusion U-Net teacher (192 or 384)")
     ap.add_argument("--lambda-vol", type=float, default=1.0)
     ap.add_argument("--lambda-detail", type=float, default=1.0)
     ap.add_argument("--beta-decorr", type=float, default=0.25)
@@ -273,7 +274,7 @@ def main():
     }
 
     unseen_set = set()
-    if args.scenario in ("unseen40", "oneshot_unseen40"):
+    if args.scenario in ("unseen40", "zeroshot_unseen40", "oneshot_unseen40"):
         with open(data_dir / "unseen_40_clusters.json") as f:
             unseen_set = set(json.load(f)["unseen_clusters"])
 
@@ -299,19 +300,19 @@ def main():
         sid, cid, rt = s["sku_id"], s["cluster_id"], s["routing_type"]
         if args.scenario == "unseen40" and cid in unseen_set:
             continue
-        if args.scenario == "oneshot_unseen40" and cid not in unseen_set:
+        if args.scenario in ("zeroshot_unseen40", "oneshot_unseen40") and cid not in unseen_set:
             continue
         if subset_ids is not None and sid not in subset_ids:
             continue
         train_sku_ids.append(sid)
         cats = sorted((data_dir / "catalog" / sid).glob("cat_*.jpg"))
-        n_cats = 1 if args.scenario in ("oneshot", "zeroshot200", "oneshot200", "oneshot_unseen40") else 2
+        n_cats = 1 if args.scenario in ("oneshot", "zeroshot200", "oneshot200", "zeroshot_unseen40", "oneshot_unseen40") else 2
         for cp in cats[:n_cats]:
             fit_records.append({"path": str(cp), "sku_id": sid, "cluster_id": cid, "routing_type": rt, "is_catalog": True})
 
         crops = list(by_sku_tr[sid])
         rng.shuffle(crops)
-        if args.scenario == "zeroshot200":
+        if args.scenario in ("zeroshot200", "zeroshot_unseen40"):
             fit_slice = []
             dev_slice = []
         elif args.scenario in ("oneshot", "oneshot200", "oneshot_unseen40"):
@@ -341,7 +342,7 @@ def main():
         {"path": s["primary_catalog_path"], "sku_id": s["sku_id"], "cluster_id": s["cluster_id"], "routing_type": s["routing_type"], "is_catalog": True}
         for s in skus
     ]
-    if args.scenario in ("unseen40", "oneshot_unseen40"):
+    if args.scenario in ("unseen40", "zeroshot_unseen40", "oneshot_unseen40"):
         eval_va = [r for r in va_crops if sku_meta[r["product_id"]]["cluster_id"] in unseen_set]
     elif subset_ids is not None:
         eval_va = [r for r in va_crops if r["product_id"] in subset_ids]
@@ -371,7 +372,7 @@ def main():
     norm_std = (0.5, 0.5, 0.5) if is_siglip_bb else (0.229, 0.224, 0.225)
     print(
         f"[{args.run_name}] V4({args.backbone_type}) scenario={args.scenario} λ_siglip={args.lambda_siglip} λ_jepa={args.lambda_jepa} "
-        f"λ_diff_jepa={args.lambda_diff_jepa} ar_alpha={args.ar_alpha} homog={args.homog_max_warp} fill={args.letterbox_fill} "
+        f"λ_diff_jepa={args.lambda_diff_jepa}(sz={args.diff_input_size}) ar_alpha={args.ar_alpha} homog={args.homog_max_warp} fill={args.letterbox_fill} "
         f"diff={args.diff_dir.name if args.diff_dir else 'None'}(max={args.diff_max_per_sku}) "
         f"init={args.init_from.parent.name if args.init_from else 'None'} "
         f"skus={len(sorted_train_skus)} fit={len(fit_records)} dev={len(dev_records)} val={len(val_records)} device={device}",
@@ -435,13 +436,14 @@ def main():
     diff_teacher = None
     diff_aux = None
     if args.lambda_diff_jepa > 0.0:
-        print(f"[{args.run_name}] Mounting FrozenDiffusionLatentTeacher from {args.diff_ckpt} (NO synthetic RGB gen!)", flush=True)
+        print(f"[{args.run_name}] Mounting FrozenDiffusionLatentTeacher(sz={args.diff_input_size}) from {args.diff_ckpt} (NO synthetic RGB gen!)", flush=True)
         diff_teacher = FrozenDiffusionLatentTeacher(
             checkpoint_path=args.diff_ckpt,
             weights_dir=args.diff_weights,
             grid=args.size // model.patch_size,
             timesteps=(150, 230, 300),
-            input_size=192,
+            input_size=args.diff_input_size,
+            micro_batch=16,
         ).to(device).eval()
         diff_aux = DiffusionJEPADistillAux(
             route_to_idx=route_to_idx,
@@ -662,6 +664,7 @@ def main():
         "lambda_siglip": args.lambda_siglip,
         "lambda_jepa": args.lambda_jepa,
         "lambda_diff_jepa": args.lambda_diff_jepa,
+        "diff_input_size": args.diff_input_size if args.lambda_diff_jepa > 0.0 else 0,
         "init_from": str(args.init_from) if args.init_from else None,
         "ar_alpha": args.ar_alpha,
         "homog_max_warp": args.homog_max_warp,

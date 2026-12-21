@@ -1,0 +1,567 @@
+{
+  "stretch_factors": [
+    -0.2,
+    -0.1,
+    0.0,
+    0.1,
+    0.2
+  ],
+  "tilt_factors": [
+    0.0,
+    0.04,
+    0.08,
+    0.12
+  ],
+  "n_queries": 600,
+  "models": {
+    "b3p_forced_resize": {
+      "vol_stretch_sim_gt": [
+        0.8312,
+        0.8324,
+        0.8325,
+        0.8328,
+        0.8328
+      ],
+      "series_stretch_sim_gt": [
+        0.9525,
+        0.9527,
+        0.953,
+        0.9529,
+        0.9529
+      ],
+      "vol_stretch_self_sim": [
+        0.9954,
+        0.9976,
+        1.0,
+        0.9989,
+        0.9991
+      ],
+      "series_stretch_self_sim": [
+        0.9989,
+        0.9994,
+        1.0,
+        0.9997,
+        0.9998
+      ],
+      "vol_stretch_r1": [
+        86.5,
+        87.0,
+        86.67,
+        87.0,
+        87.33
+      ],
+      "vol_drop_m20_gt": 0.0013,
+      "vol_drop_p20_gt": -0.0003,
+      "vol_drop_m20_self": 0.0046,
+      "vol_drop_p20_self": 0.0009,
+      "series_drop_m20_self": 0.0011,
+      "series_drop_p20_self": 0.0002,
+      "series_min_gt": 0.9525,
+      "series_max_gt": 0.953,
+      "tilt_sim": [
+        0.8325,
+        0.8245,
+        0.8165,
+        0.8043
+      ],
+      "tilt_r1": [
+        86.67,
+        85.33,
+        83.83,
+        82.5
+      ],
+      "tilt_sim_drop_12": 0.0282,
+      "tilt_r1_drop_12": 4.17,
+      "sensitivity_gt_vs_b3p": 1.0,
+      "sensitivity_self_vs_b3p": 1.0
+    },
+    "unseen1k_s2l_v4_full": {
+      "vol_stretch_sim_gt": [
+        0.8565,
+        0.8658,
+        0.8701,
+        0.8692,
+        0.8659
+      ],
+      "series_stretch_sim_gt": [
+        0.939,
+        0.9397,
+        0.9395,
+        0.94,
+        0.94
+      ],
+      "vol_stretch_self_sim": [
+        0.9664,
+        0.9811,
+        1.0,
+        0.9831,
+        0.9753
+      ],
+      "series_stretch_self_sim": [
+        0.996,
+        0.9977,
+        1.0,
+        0.9989,
+        0.9989
+      ],
+      "vol_stretch_r1": [
+        70.83,
+        71.5,
+        74.5,
+        73.67,
+        74.17
+      ],
+      "vol_drop_m20_gt": 0.0136,
+      "vol_drop_p20_gt": 0.0042,
+      "vol_drop_m20_self": 0.0336,
+      "vol_drop_p20_self": 0.0247,
+      "series_drop_m20_self": 0.004,
+      "series_drop_p20_self": 0.0011,
+      "series_min_gt": 0.939,
+      "series_max_gt": 0.94,
+      "tilt_sim": [
+        0.8701,
+        0.8688,
+        0.8596,
+        0.8534
+      ],
+      "tilt_r1": [
+        74.5,
+        74.33,
+        73.5,
+        72.5
+      ],
+      "tilt_sim_drop_12": 0.0167,
+      "tilt_r1_drop_12": 2.0,
+      "sensitivity_gt_vs_b3p": 10.46,
+      "sensitivity_self_vs_b3p": 7.3
+    },
+    "unseen1k_s2l_djepa": {
+      "vol_stretch_sim_gt": [
+        0.857,
+        0.8678,
+        0.8718,
+        0.8726,
+        0.8666
+      ],
+      "series_stretch_sim_gt": [
+        0.9401,
+        0.9406,
+        0.9404,
+        0.9409,
+        0.9408
+      ],
+      "vol_stretch_self_sim": [
+        0.9654,
+        0.9798,
+        1.0,
+        0.9821,
+        0.9733
+      ],
+      "series_stretch_self_sim": [
+        0.9961,
+        0.9978,
+        1.0,
+        0.9989,
+        0.999
+      ],
+      "vol_stretch_r1": [
+        72.0,
+        73.17,
+        74.17,
+        72.0,
+        70.67
+      ],
+      "vol_drop_m20_gt": 0.0148,
+      "vol_drop_p20_gt": 0.0052,
+      "vol_drop_m20_self": 0.0346,
+      "vol_drop_p20_self": 0.0267,
+      "series_drop_m20_self": 0.0039,
+      "series_drop_p20_self": 0.001,
+      "series_min_gt": 0.9401,
+      "series_max_gt": 0.9409,
+      "tilt_sim": [
+        0.8718,
+        0.8677,
+        0.8611,
+        0.8526
+      ],
+      "tilt_r1": [
+        74.17,
+        73.17,
+        73.33,
+        72.0
+      ],
+      "tilt_sim_drop_12": 0.0192,
+      "tilt_r1_drop_12": 2.17,
+      "sensitivity_gt_vs_b3p": 11.38,
+      "sensitivity_self_vs_b3p": 7.52
+    },
+    "cs1_200_s2l_A": {
+      "vol_stretch_sim_gt": [
+        0.7343,
+        0.7424,
+        0.7472,
+        0.7425,
+        0.7405
+      ],
+      "series_stretch_sim_gt": [
+        0.8932,
+        0.8949,
+        0.8956,
+        0.8962,
+        0.8958
+      ],
+      "vol_stretch_self_sim": [
+        0.9438,
+        0.9641,
+        1.0,
+        0.9646,
+        0.9542
+      ],
+      "series_stretch_self_sim": [
+        0.9905,
+        0.9945,
+        1.0,
+        0.9974,
+        0.9975
+      ],
+      "vol_stretch_r1": [
+        58.33,
+        61.5,
+        62.83,
+        61.17,
+        60.5
+      ],
+      "vol_drop_m20_gt": 0.0129,
+      "vol_drop_p20_gt": 0.0067,
+      "vol_drop_m20_self": 0.0562,
+      "vol_drop_p20_self": 0.0458,
+      "series_drop_m20_self": 0.0095,
+      "series_drop_p20_self": 0.0025,
+      "series_min_gt": 0.8932,
+      "series_max_gt": 0.8962,
+      "tilt_sim": [
+        0.7472,
+        0.7473,
+        0.7395,
+        0.7305
+      ],
+      "tilt_r1": [
+        62.83,
+        60.33,
+        60.67,
+        56.0
+      ],
+      "tilt_sim_drop_12": 0.0167,
+      "tilt_r1_drop_12": 6.83,
+      "sensitivity_gt_vs_b3p": 9.92,
+      "sensitivity_self_vs_b3p": 12.22
+    },
+    "cs1_200_s2l_C": {
+      "vol_stretch_sim_gt": [
+        0.7527,
+        0.7624,
+        0.7667,
+        0.7635,
+        0.7597
+      ],
+      "series_stretch_sim_gt": [
+        0.8964,
+        0.898,
+        0.8985,
+        0.8991,
+        0.8987
+      ],
+      "vol_stretch_self_sim": [
+        0.9484,
+        0.9684,
+        1.0,
+        0.9678,
+        0.9582
+      ],
+      "series_stretch_self_sim": [
+        0.9908,
+        0.9947,
+        1.0,
+        0.9974,
+        0.9975
+      ],
+      "vol_stretch_r1": [
+        58.83,
+        60.33,
+        62.0,
+        60.17,
+        60.67
+      ],
+      "vol_drop_m20_gt": 0.014,
+      "vol_drop_p20_gt": 0.007,
+      "vol_drop_m20_self": 0.0516,
+      "vol_drop_p20_self": 0.0418,
+      "series_drop_m20_self": 0.0092,
+      "series_drop_p20_self": 0.0025,
+      "series_min_gt": 0.8964,
+      "series_max_gt": 0.8991,
+      "tilt_sim": [
+        0.7667,
+        0.7677,
+        0.7624,
+        0.7559
+      ],
+      "tilt_r1": [
+        62.0,
+        61.17,
+        61.33,
+        58.5
+      ],
+      "tilt_sim_drop_12": 0.0108,
+      "tilt_r1_drop_12": 3.5,
+      "sensitivity_gt_vs_b3p": 10.77,
+      "sensitivity_self_vs_b3p": 11.22
+    },
+    "unseen1k_s2l_djepa_384": {
+      "vol_stretch_sim_gt": [
+        0.8601,
+        0.8705,
+        0.8732,
+        0.8748,
+        0.8721
+      ],
+      "series_stretch_sim_gt": [
+        0.9378,
+        0.9385,
+        0.9384,
+        0.9389,
+        0.9388
+      ],
+      "vol_stretch_self_sim": [
+        0.9678,
+        0.9814,
+        1.0,
+        0.9823,
+        0.9751
+      ],
+      "series_stretch_self_sim": [
+        0.9958,
+        0.9977,
+        1.0,
+        0.9989,
+        0.9989
+      ],
+      "vol_stretch_r1": [
+        74.33,
+        76.5,
+        76.17,
+        76.33,
+        75.83
+      ],
+      "vol_drop_m20_gt": 0.0131,
+      "vol_drop_p20_gt": 0.0011,
+      "vol_drop_m20_self": 0.0322,
+      "vol_drop_p20_self": 0.0249,
+      "series_drop_m20_self": 0.0042,
+      "series_drop_p20_self": 0.0011,
+      "series_min_gt": 0.9378,
+      "series_max_gt": 0.9389,
+      "tilt_sim": [
+        0.8732,
+        0.8708,
+        0.8654,
+        0.8595
+      ],
+      "tilt_r1": [
+        76.17,
+        76.17,
+        73.67,
+        74.17
+      ],
+      "tilt_sim_drop_12": 0.0137,
+      "tilt_r1_drop_12": 2.0,
+      "sensitivity_gt_vs_b3p": 10.08,
+      "sensitivity_self_vs_b3p": 7.0
+    },
+    "cs1_200_s2l_C_384": {
+      "vol_stretch_sim_gt": [
+        0.7597,
+        0.772,
+        0.774,
+        0.7721,
+        0.7626
+      ],
+      "series_stretch_sim_gt": [
+        0.8944,
+        0.8961,
+        0.8966,
+        0.8972,
+        0.8968
+      ],
+      "vol_stretch_self_sim": [
+        0.9473,
+        0.9692,
+        1.0,
+        0.9706,
+        0.9588
+      ],
+      "series_stretch_self_sim": [
+        0.9908,
+        0.9947,
+        1.0,
+        0.9974,
+        0.9975
+      ],
+      "vol_stretch_r1": [
+        59.33,
+        62.0,
+        63.5,
+        62.0,
+        58.67
+      ],
+      "vol_drop_m20_gt": 0.0143,
+      "vol_drop_p20_gt": 0.0114,
+      "vol_drop_m20_self": 0.0527,
+      "vol_drop_p20_self": 0.0412,
+      "series_drop_m20_self": 0.0092,
+      "series_drop_p20_self": 0.0025,
+      "series_min_gt": 0.8944,
+      "series_max_gt": 0.8972,
+      "tilt_sim": [
+        0.774,
+        0.777,
+        0.7699,
+        0.7649
+      ],
+      "tilt_r1": [
+        63.5,
+        61.5,
+        60.83,
+        61.0
+      ],
+      "tilt_sim_drop_12": 0.0091,
+      "tilt_r1_drop_12": 2.5,
+      "sensitivity_gt_vs_b3p": 11.0,
+      "sensitivity_self_vs_b3p": 11.46
+    },
+    "hyb_200_B2A": {
+      "vol_stretch_sim_gt": [
+        0.7637,
+        0.7696,
+        0.7718,
+        0.7738,
+        0.7746
+      ],
+      "series_stretch_sim_gt": [
+        0.9256,
+        0.9267,
+        0.927,
+        0.9274,
+        0.9274
+      ],
+      "vol_stretch_self_sim": [
+        0.9523,
+        0.9671,
+        1.0,
+        0.9677,
+        0.9626
+      ],
+      "series_stretch_self_sim": [
+        0.9934,
+        0.9963,
+        1.0,
+        0.9982,
+        0.9984
+      ],
+      "vol_stretch_r1": [
+        62.83,
+        64.0,
+        64.5,
+        64.83,
+        64.67
+      ],
+      "vol_drop_m20_gt": 0.0081,
+      "vol_drop_p20_gt": -0.0028,
+      "vol_drop_m20_self": 0.0477,
+      "vol_drop_p20_self": 0.0374,
+      "series_drop_m20_self": 0.0066,
+      "series_drop_p20_self": 0.0016,
+      "series_min_gt": 0.9256,
+      "series_max_gt": 0.9274,
+      "tilt_sim": [
+        0.7718,
+        0.7734,
+        0.7704,
+        0.7596
+      ],
+      "tilt_r1": [
+        64.5,
+        63.33,
+        62.67,
+        63.33
+      ],
+      "tilt_sim_drop_12": 0.0122,
+      "tilt_r1_drop_12": 1.17,
+      "sensitivity_gt_vs_b3p": 6.23,
+      "sensitivity_self_vs_b3p": 10.37
+    },
+    "hyb_200_B2C_384": {
+      "vol_stretch_sim_gt": [
+        0.7829,
+        0.7888,
+        0.7893,
+        0.7902,
+        0.7912
+      ],
+      "series_stretch_sim_gt": [
+        0.9255,
+        0.9266,
+        0.9267,
+        0.9273,
+        0.9272
+      ],
+      "vol_stretch_self_sim": [
+        0.9576,
+        0.9711,
+        1.0,
+        0.9713,
+        0.9666
+      ],
+      "series_stretch_self_sim": [
+        0.9936,
+        0.9964,
+        1.0,
+        0.9983,
+        0.9985
+      ],
+      "vol_stretch_r1": [
+        61.5,
+        61.83,
+        62.5,
+        63.5,
+        63.33
+      ],
+      "vol_drop_m20_gt": 0.0064,
+      "vol_drop_p20_gt": -0.0019,
+      "vol_drop_m20_self": 0.0424,
+      "vol_drop_p20_self": 0.0334,
+      "series_drop_m20_self": 0.0064,
+      "series_drop_p20_self": 0.0015,
+      "series_min_gt": 0.9255,
+      "series_max_gt": 0.9273,
+      "tilt_sim": [
+        0.7893,
+        0.7918,
+        0.7857,
+        0.7789
+      ],
+      "tilt_r1": [
+        62.5,
+        62.33,
+        61.17,
+        58.67
+      ],
+      "tilt_sim_drop_12": 0.0104,
+      "tilt_r1_drop_12": 3.83,
+      "sensitivity_gt_vs_b3p": 4.92,
+      "sensitivity_self_vs_b3p": 9.22
+    }
+  }
+}

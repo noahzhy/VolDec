@@ -40,6 +40,7 @@ class FrozenDiffusionLatentTeacher(nn.Module):
         grid: int = 24,
         timesteps: tuple[int, ...] = (150, 230, 300),
         input_size: int = 192,
+        micro_batch: int = 16,
     ):
         super().__init__()
         if DIFFUSION_SCRIPTS_DIR not in sys.path:
@@ -57,6 +58,7 @@ class FrozenDiffusionLatentTeacher(nn.Module):
         self.net = net
         self.grid = int(grid)
         self.input_size = int(input_size)
+        self.micro_batch = int(micro_batch)
         self.timesteps = tuple(int(t) for t in timesteps)
         self.teacher_dim = 640 + 320  # up_blocks[1] (640) + up_blocks[2] (320) = 960
 
@@ -83,6 +85,40 @@ class FrozenDiffusionLatentTeacher(nn.Module):
             h.remove()
         self._hooks.clear()
 
+    def _forward_chunk(self, x_in: torch.Tensor) -> torch.Tensor:
+        device = x_in.device
+        self._feats.clear()
+        with torch.amp.autocast("cuda", enabled=False):
+            ae_dtype = next(self.net.ae.parameters()).dtype
+            lat = self.net.ae.encode(x_in.to(dtype=ae_dtype)).latents.float()
+            edge = F.avg_pool2d(self.net.edges(x_in.float()), 8)
+            B = lat.shape[0]
+            ts_choices = torch.tensor(self.timesteps, device=device, dtype=torch.long)
+            t_idx = torch.randint(0, len(ts_choices), (B,), device=device)
+            t = ts_choices[t_idx]
+            a = self.net.alpha[t].to(device=device, dtype=torch.float32).view(B, 1, 1, 1)
+            noise = torch.randn_like(lat)
+            noisy = a.sqrt() * lat + (1.0 - a).sqrt() * noise
+            ctx_ids = torch.randint(0, len(self.net.context), (B,), device=device)
+        # Single frozen denoising step — NO ae.decode()!
+        if self.input_size >= 384 and device.type == "cuda" and torch.cuda.is_bf16_supported():
+            with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+                _ = self.net.epsilon(noisy, t, lat, edge, ctx_ids)
+        else:
+            with torch.amp.autocast("cuda", enabled=False):
+                _ = self.net.epsilon(noisy, t, lat, edge, ctx_ids)
+
+        f1 = self._feats.pop("up1").float()  # (B, 640, h1, w1)
+        f2 = self._feats.pop("up2").float()  # (B, 320, h2, w2)
+        if f1.shape[-2] != self.grid or f1.shape[-1] != self.grid:
+            f1 = F.adaptive_avg_pool2d(f1, (self.grid, self.grid))
+        if f2.shape[-2] != self.grid or f2.shape[-1] != self.grid:
+            f2 = F.adaptive_avg_pool2d(f2, (self.grid, self.grid))
+        f1 = F.normalize(f1, dim=1)
+        f2 = F.normalize(f2, dim=1)
+        feat = torch.cat([f1, f2], dim=1)  # (B, 960, G, G)
+        return feat.flatten(2).transpose(1, 2).contiguous()  # (B, G*G, 960)
+
     @torch.no_grad()
     def forward(
         self,
@@ -105,33 +141,11 @@ class FrozenDiffusionLatentTeacher(nn.Module):
         if x_in.shape[-2] != self.input_size or x_in.shape[-1] != self.input_size:
             x_in = F.interpolate(x_in, size=(self.input_size, self.input_size), mode="bilinear", align_corners=False)
 
-        self._feats.clear()
-        with torch.amp.autocast("cuda", enabled=False):
-            # Cast only TAESD input to match its dtype cleanly
-            ae_dtype = next(self.net.ae.parameters()).dtype
-            lat = self.net.ae.encode(x_in.to(dtype=ae_dtype)).latents.float()
-            edge = F.avg_pool2d(self.net.edges(x_in.float()), 8)
-            B = lat.shape[0]
-            ts_choices = torch.tensor(self.timesteps, device=device, dtype=torch.long)
-            t_idx = torch.randint(0, len(ts_choices), (B,), device=device)
-            t = ts_choices[t_idx]
-            a = self.net.alpha[t].to(device=device, dtype=torch.float32).view(B, 1, 1, 1)
-            noise = torch.randn_like(lat)
-            noisy = a.sqrt() * lat + (1.0 - a).sqrt() * noise
-            ctx_ids = torch.randint(0, len(self.net.context), (B,), device=device)
-            # Single frozen denoising step — NO ae.decode()!
-            _ = self.net.epsilon(noisy, t, lat, edge, ctx_ids)
-
-        f1 = self._feats.pop("up1").float()  # (B, 640, h1, w1)
-        f2 = self._feats.pop("up2").float()  # (B, 320, h2, w2)
-        if f1.shape[-2] != self.grid or f1.shape[-1] != self.grid:
-            f1 = F.adaptive_avg_pool2d(f1, (self.grid, self.grid))
-        if f2.shape[-2] != self.grid or f2.shape[-1] != self.grid:
-            f2 = F.adaptive_avg_pool2d(f2, (self.grid, self.grid))
-        f1 = F.normalize(f1, dim=1)
-        f2 = F.normalize(f2, dim=1)
-        feat = torch.cat([f1, f2], dim=1)  # (B, 960, G, G)
-        return feat.flatten(2).transpose(1, 2).contiguous()  # (B, G*G, 960)
+        B = x_in.shape[0]
+        if self.input_size >= 384 and self.micro_batch > 0 and B > self.micro_batch:
+            chunks = [self._forward_chunk(x_in[i : i + self.micro_batch]) for i in range(0, B, self.micro_batch)]
+            return torch.cat(chunks, dim=0)
+        return self._forward_chunk(x_in)
 
 
 class DiffusionJEPADistillAux(nn.Module):

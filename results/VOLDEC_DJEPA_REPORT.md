@@ -94,10 +94,58 @@
 
 ---
 
+## 六、追加实验 1：`192×192` vs `384×384` 冻结教师分辨率控制变量
+
+为验证“此前热启动阶段 D-JEPA 略逊是否源于 `192×192` BK-SDM 教师分辨率偏弱”，我们在 [diffusion_jepa_aux.py](../voldec/models/diffusion_jepa_aux.py) 中新增 `micro_batch=16` 微批分块机制（无 BatchNorm 100% 数值等价，`B=60` 联合峰值显存仅 `12.05 GB` / `3.21s`），在**严格保持其他全部超参不变**下仅将 `--diff-input-size` 从 `192` 升级至 `384`。
+
+| 场景 | 组别（教师分辨率） | Overall R@1 | R@5 | Volume R@1 | Vol Twin-Only | Vol TSR ↓ | Type-AR | MicroText R@1 | Flavor R@1 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Unseen-40** *(从零训 880 SKU)* | **A: 无 Diffusion** | 71.76% | **97.42%** | 60.76% | 65.64% | 33.27% | **61.60%** | 55.70% | **83.15%** |
+| | **C-192** (`192×192`) | **71.94%** | 96.69% | **61.48%** | **66.55%** | **31.83%** | 61.18% | **63.29%** | 82.77% |
+| | **C-384** (`384×384`) | 69.37% | 96.87% | 58.23% | 64.20% | 34.54% | 58.02% | 59.49% | 80.90% |
+| **200-SKU 1-Shot** *(从零冷启动)* | **A: 无 Diffusion** | **84.93%** | 98.36% | 73.14% | 75.92% | 22.86% | 76.40% | 66.99% | **95.70%** |
+| | **C-192** (`192×192`) | 84.87% | **98.41%** | **73.25%** | **76.03%** | 23.09% | 75.89% | **68.27%** | 95.13% |
+| | **C-384** (`384×384`) | 84.70% | 98.19% | 73.03% | **76.03%** | **22.64%** | **76.91%** | 65.71% | 94.84% |
+| **热启动 1-Shot Unseen-40** *(ws1_u40)* | **A: 无 Diffusion** | 84.73% | 97.42% | **77.40%** | **80.47%** | **18.44%** | 78.27% | **72.15%** | 92.32% |
+| | **C-192** (`192×192`) | 83.90% | 96.96% | 76.13% | 79.02% | 19.71% | 77.64% | 67.09% | 91.95% |
+| | **C-384** (`384×384`) | **84.82% 🏆** | **97.52%** | **77.40%** | 79.39% | 18.99% | **78.69%** | 69.62% | **92.51%** |
+
+**核心发现（回答“是不是 192×192 教师太弱？”）**：
+1. **在热启动微调（`ws1_u40`）中，答案是“是！”**：`C-384` 相比 `C-192` **全面反转上涨**（Overall **`+0.92 pp`** / Volume **`+1.27 pp`** / AR **`+1.05 pp`** / MT **`+2.53 pp`** / Flavor **`+0.56 pp`**），并且反超 **Group A** 拿下该切片最高 Overall（`84.82%`）、最高 AR（`78.69%`）与最高 Flavor（`92.51%`）。
+2. **在从零冷启动训练 `Unseen-40`（10 ep 大步长）中，`384×384` 反而不如 `192×192`**：原因是 `refiner.pt` 原生只在 `192×192` 分辨率上训练，直接喂 `384×384` 会带来感受野与高频尺度失配（`up_blocks[1]` 从 `24×24` 变成 `48×48` 再池化回 `24×24`），在大步长从零训练时反而干扰收敛（`-2.57 pp`）。**真要彻底释放 `384×384` 教师潜力，必须在 `384×384` 原生分辨率重新微调一颗 Diffusion/SDXL 教师。**
+3. **几何敏感度与抗透视大幅强化**（[counterfactual_stretch_djepa_384.json](1k/metrics/v4_siglip2_djepa/counterfactual_stretch_djepa_384.json)）：
+   - `cs1_200_s2l_C_384` 的 `-20%` GT-Sim 跌落达 **`0.0143`（`11.0×` B3'）**、`+20%` 跌落达 **`0.0114`**（显著强于 C-192 `0.0070` 与 A `0.0067`），同时 `12%` 透视倾斜 R@1 仅跌 **`-2.50 pp`**（优于 C-192 `-3.50 pp` 与 A `-6.83 pp`）；
+   - `unseen1k_s2l_djepa_384` 的 `12%` 透视倾斜 sim 跌落从 C-192 的 `0.0192` 降至 **`0.0137`（`-28.6%`）**。
+
+---
+
+## 七、追加实验 2：两阶段混合冷启动（Day-0 纯 0-Shot 留 Group B → Day-1 含真图关合成图切 Group C）
+
+| 生命周期阶段 | 模型 / 切换策略 | Overall R@1 | R@5 | Overall TSR ↓ | Volume R@1 | Vol Twin-Only | Vol TSR ↓ | Type-AR | MicroText R@1 | Flavor R@1 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **200-SKU Day-0** *(0 真图)* | `cs0_200_s2l_B` (留 Group B) | 74.56% | 95.41% | 18.98% | 59.60% | 62.93% | 35.41% | 62.14% | 54.81% | 84.24% |
+| **200-SKU Day-1** *(+1 真图, 0 合成)* | `hyb_200_B2A` (`B → A`) | 83.97% | 97.62% | 12.35% | 71.92% | 75.69% | 23.20% | 75.38% | 65.38% | **94.27%** |
+| | `hyb_200_B2C_192` (`B → C-192`) | 83.51% | 97.56% | 12.29% | 71.59% | 75.36% | 23.20% | 75.04% | 65.06% | 93.70% |
+| | **`hyb_200_B2C_384` (`B → C-384`)** | **84.25%** | **97.73%** | **12.12%** | **72.48%** | **75.80%** | **22.97%** | **75.89%** | **66.03%** | **94.27%** |
+| **Unseen-40 Day-0** *(0 真图)* | `hyb_u40_day0_B` (留 Group B) | 76.63% | 96.04% | 19.60% | 69.08% | 72.51% | 27.12% | 69.41% | 67.09% | 84.46% |
+| **Unseen-40 Day-1** *(+1 真图, 0 合成)* | **`hyb_u40_B2A` (`B → A`)** | **85.28% 🏆** | 98.07% | 11.50% | **79.39% 🏆** | **82.64% 🏆** | 16.82% | **79.96% 🏆** | **75.95% 🏆** | **91.39%** |
+| | **`hyb_u40_B2C_384` (`B → C-384`)** | 84.45% | **98.16%** | **11.22% 🏆** | 78.30% | 82.28% | **16.46% 🏆** | 78.69% | **75.95% 🏆** | 90.82% |
+
+![D-JEPA 384×384 教师分辨率与两阶段混合冷启动总图](1k/figures/djepa_384_and_hybrid.png)
+
+> **两阶段混合策略实锤成为全场 Unseen-40 冷启动最优解！**
+> - **Day-0（零真图）留 Group B** 先把未见簇从 `71.76%` 直接拉到 **`76.63%`（Volume `+8.32 pp`、`MicroText +11.39 pp`）**；
+> - **Day-1（仅补 1 张真图、关掉合成图）** 后：
+>   - 在 **200-SKU 生命周期** 中，**`B → C-384`** 全面击败 `B → A`（`+0.28 / +0.56 / +0.65 pp`）与 `B → C-192`（`+0.74 / +0.89 / +0.97 pp`）；
+>   - 在 **Unseen-40 生命周期** 中，**`B → A`** 创下全项目 Unseen-40 1-Shot 最高 R@1（**Overall `85.28%` / Volume `79.39%` / MicroText `75.95%`**，大幅超越单阶段直接微调 `ws1_u40_s2l_A` 的 `84.73% / 77.40% / 72.15%`！），而 **`B → C-384`** 则创下全场最低 **Overall TSR（`11.22%`）** 与 **Volume TSR（`16.46%`）**、最高 **R@5（`98.16%`）** 并追平最高 **MicroText（`75.95%`）**。
+> - **诚实权衡**：`hyb_200_B2C_384` 与 `hyb_200_B2A` 因 Day-0 经受过合成图 B 的预热，`-20%` GT-Sim 拉伸敏感度（`4.9×` / `6.2×`）低于从零训起的 `cs1_200_s2l_C_384`（`11.0×`）。若业务同时看重冷启动精度与极低 TSR，“**Day-0 上 B → Day-1 切 A / C-384**”是当前最强的落地闭环。
+
+---
+
 ## 附件与复现路径
 
 - 核心代码：[diffusion_jepa_aux.py](../voldec/models/diffusion_jepa_aux.py)、[voldec_v4.py](../voldec/models/voldec_v4.py)、[voldec_v4_siglip2.py](../voldec/models/voldec_v4_siglip2.py)、[jepa_aux.py](../voldec/models/jepa_aux.py)、[train_voldec_v4.py](../scripts/train_voldec_v4.py)
-- 评测与绘图：[eval_djepa_suite.py](../scripts/eval_djepa_suite.py)、[coldstart_200_skus.json](../data/mvp1000/coldstart_200_skus.json)
-- 指标 JSON：[results/1k/metrics/v4_siglip2_djepa/](1k/metrics/v4_siglip2_djepa/)、[counterfactual_stretch_djepa.json](1k/metrics/v4_siglip2_djepa/counterfactual_stretch_djepa.json)
-- 对比图表：[djepa_coldstart_and_unseen.png](1k/figures/djepa_coldstart_and_unseen.png)、[djepa_counterfactual_stretch.png](1k/figures/djepa_counterfactual_stretch.png)
+- 评测与绘图：[eval_djepa_suite.py](../scripts/eval_djepa_suite.py)、[eval_djepa_384_hybrid_suite.py](../scripts/eval_djepa_384_hybrid_suite.py)、[coldstart_200_skus.json](../data/mvp1000/coldstart_200_skus.json)
+- 指标 JSON：[results/1k/metrics/v4_siglip2_djepa/](1k/metrics/v4_siglip2_djepa/)、[counterfactual_stretch_djepa.json](1k/metrics/v4_siglip2_djepa/counterfactual_stretch_djepa.json)、[counterfactual_stretch_djepa_384.json](1k/metrics/v4_siglip2_djepa/counterfactual_stretch_djepa_384.json)
+- 对比图表：[djepa_coldstart_and_unseen.png](1k/figures/djepa_coldstart_and_unseen.png)、[djepa_counterfactual_stretch.png](1k/figures/djepa_counterfactual_stretch.png)、[djepa_384_and_hybrid.png](1k/figures/djepa_384_and_hybrid.png)
 - 底座前篇：[VOLDEC_SIGLIP2_BACKBONE_REPORT.md](VOLDEC_SIGLIP2_BACKBONE_REPORT.md)
