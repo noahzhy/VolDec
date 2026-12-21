@@ -296,6 +296,19 @@ def decorrelation_loss(z_series: torch.Tensor, z_vol: torch.Tensor) -> torch.Ten
     return (cov * cov).sum()
 
 
+def linear_cka(x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
+    """Centered Linear CKA similarity in [0, 1] between (N, D1) and (N, D2)."""
+    n = x.size(0)
+    if n < 2:
+        return x.sum() * 0.0
+    xc = x.float() - x.float().mean(dim=0, keepdim=True)
+    yc = y.float() - y.float().mean(dim=0, keepdim=True)
+    hsic_xy = torch.matmul(xc.T, yc).pow(2).sum()
+    hsic_xx = torch.matmul(xc.T, xc).pow(2).sum()
+    hsic_yy = torch.matmul(yc.T, yc).pow(2).sum()
+    return hsic_xy / (torch.sqrt(hsic_xx * hsic_yy) + 1e-8)
+
+
 def patch_detail_infonce(sim_mat: torch.Tensor, labels: torch.Tensor, temperature: float = 0.07) -> torch.Tensor:
     """SupCon-style InfoNCE on the pairwise MaxSim matrix (B, B)."""
     B = sim_mat.size(0)

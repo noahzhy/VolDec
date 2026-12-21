@@ -48,7 +48,7 @@ from voldec.models.dual_decoder_aux import (
 )
 from voldec.models.jepa_aux import LatentJEPAPredictor, sample_jepa_block_mask
 from voldec.models.siglip2_aux import SigLIP2TextAuxiliary, build_sku_text_prompt
-from voldec.models.voldec_net import decorrelation_loss, maxsim_score_matrix, patch_detail_infonce, supcon_loss
+from voldec.models.voldec_net import decorrelation_loss, linear_cka, maxsim_score_matrix, patch_detail_infonce, supcon_loss
 from voldec.models.voldec_v4 import VolDecNetV4
 from voldec.models.voldec_v4_siglip2 import VolDecNetV4SigLIP2
 from voldec.rerank.gated_reranker import ScalePrior, gated_rerank_v4, tune_reranker_params_v4
@@ -758,6 +758,7 @@ def main():
                 ep_l["vol"].append(float(l_vol.item()))
                 ep_l["dec"].append(float(l_dec.item()))
                 ep_l["det"].append(float(l_det.item()))
+                ep_l["cka_sv"].append(float(linear_cka(out["z_series"].detach(), out["z_vol"].detach()).item()))
                 ep_l["total"].append(float(loss.item()))
 
             loss.backward()
@@ -775,11 +776,12 @@ def main():
             ap_s = f", app={np.mean(ep_l['app']):.3f}(g={np.mean(ep_l['app_g']):.2f}/s={np.mean(ep_l['app_s']):.2f})" if "app" in ep_l else ""
             d2_s = f", d2={np.mean(ep_l['dec2']):.3f}(ce={np.mean(ep_l['d2_ce']):.2f}/al={np.mean(ep_l['d2_al']):.2f})" if "dec2" in ep_l else ""
             rp_s = f", rp={np.mean(ep_l['replay']):.3f}" if "replay" in ep_l else ""
+            cka_s = f", cka={np.mean(ep_l['cka_sv']):.3f}" if "cka_sv" in ep_l else ""
             print(
                 f"[{args.run_name}] Ep {ep:02d}/{args.epochs} ({time.time()-t0:.0f}s) | "
                 f"loss={np.mean(ep_l['total']):.4f} (ser={np.mean(ep_l['ser']):.3f}, "
                 f"vol={np.mean(ep_l['vol']):.3f}, dec={np.mean(ep_l['dec']):.3f}, "
-                f"det={np.mean(ep_l['det']):.3f}{sig_s}{jepa_s}{dj_s}{d1_s}{ap_s}{d2_s}{rp_s})",
+                f"det={np.mean(ep_l['det']):.3f}{sig_s}{jepa_s}{dj_s}{d1_s}{ap_s}{d2_s}{rp_s}{cka_s})",
                 flush=True,
             )
         history.append({"epoch": ep, **{k: round(float(np.mean(v)), 5) for k, v in ep_l.items()}})
@@ -823,6 +825,17 @@ def main():
     m_s1 = compute_retrieval_metrics(vs_sim, q_ids, g_ids, sku_meta)
     m_vol = compute_retrieval_metrics(vv_sim, q_ids, g_ids, sku_meta)
     m_det = compute_retrieval_metrics(vd_sim, q_ids, g_ids, sku_meta)
+    with torch.no_grad():
+        _zs_t = torch.from_numpy(vf["z_series"])
+        _zv_t = torch.from_numpy(vf["z_vol"])
+        _dm_t = torch.from_numpy(vf["det_mask"]).unsqueeze(-1)
+        _zd_mean = F.normalize((torch.from_numpy(vf["z_detail"]) * _dm_t).sum(dim=1) / _dm_t.sum(dim=1).clamp(min=1.0), dim=-1)
+        branch_cka = {
+            "sv": round(float(linear_cka(_zs_t, _zv_t).item()), 4),
+            "sd": round(float(linear_cka(_zs_t, _zd_mean).item()), 4),
+            "vd": round(float(linear_cka(_zv_t, _zd_mean).item()), 4),
+        }
+    print(f"  branch_cka (val): {branch_cka}", flush=True)
     print_metrics_summary(f"{args.run_name} [Stage 1 z_series {model.series_dim}-d]", m_s1)
     print_metrics_summary(f"{args.run_name} [z_vol 256-d only]", m_vol)
     print_metrics_summary(f"{args.run_name} [z_detail 64x128 MaxSim only]", m_det)
@@ -882,6 +895,7 @@ def main():
         "stage1_only": m_s1,
         "vol_only": m_vol,
         "detail_only": m_det,
+        "branch_cka": branch_cka,
         "reranker_cfg": cfg,
         "mean_eta": round(float(etas.mean()), 4),
         "history": history,
