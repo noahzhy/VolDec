@@ -90,6 +90,8 @@ class VolDecV4Dataset(Dataset):
         flavor_hue_protect: bool = False,
         causal_boxes: dict | None = None,
         cf_prob: float = 0.0,
+        cf_spec_only: bool = False,
+        cf_need_ser: bool = True,
     ):
         self.records = records
         self.size = size
@@ -107,6 +109,8 @@ class VolDecV4Dataset(Dataset):
         self.flavor_hue_protect = bool(flavor_hue_protect)
         self.causal_boxes = causal_boxes or {}
         self.cf_prob = float(cf_prob)
+        self.cf_spec_only = bool(cf_spec_only)
+        self.cf_need_ser = bool(cf_need_ser)
 
         self.norm = make_normalize(mean=norm_mean, std=norm_std)
         self.series_aug = make_series_train_aug(size, mean=norm_mean, std=norm_std) if is_train else None
@@ -126,8 +130,9 @@ class VolDecV4Dataset(Dataset):
         ser_aug = self.series_aug_flavor if use_hue_safe else self.series_aug
         ph_aug = self.photo_aug_flavor if use_hue_safe else self.photo_aug
 
-        # 1. z_series input (square Resize) — record torch RNG state if generating counterfactual pair
-        if self.is_train and self.causal_boxes and self.cf_prob > 0.0:
+        # 1. z_series input (square Resize) — record torch RNG state only if computing x_series_cf
+        need_cf_rng = self.is_train and bool(self.causal_boxes) and self.cf_prob > 0.0
+        if need_cf_rng and self.cf_need_ser:
             ser_torch_state = torch.get_rng_state()
         else:
             ser_torch_state = None
@@ -142,16 +147,15 @@ class VolDecV4Dataset(Dataset):
         x_det = self.norm(canvas_det)
 
         # 3. z_vol input: Homography Jitter (+ optional Pure-Geo contour stem & z_vol-ONLY texture dropout)
+        # Apply ph_aug BEFORE homography so CF erasure on img_det guarantees 0.0000 pixel diff outside spec_boxes!
         do_homog = self.is_train and self.homog_max_warp > 0.0 and random.random() < self.homog_prob
         h_seed = random.randint(0, 2**31 - 1) if do_homog else 0
         if self.vol_pure_geo:
             if do_homog:
                 img_v = apply_controlled_homography_jitter(
-                    img, max_warp=self.homog_max_warp, max_rot_deg=self.homog_max_rot,
+                    img_det, max_warp=self.homog_max_warp, max_rot_deg=self.homog_max_rot,
                     rng=np.random.default_rng(h_seed),
                 )
-                if ph_aug is not None:
-                    img_v = ph_aug(img_v)
                 canvas_vol, _, _, px_mask_v = letterbox_with_meta(
                     img_v, size=self.size, fill=self.letterbox_fill, patch_size=self.patch_size,
                     tight_white=is_cat, return_pixel_mask=True,
@@ -173,11 +177,9 @@ class VolDecV4Dataset(Dataset):
             vol_geo_map = np.zeros((1,), dtype=np.float32)
             if do_homog:
                 img_v = apply_controlled_homography_jitter(
-                    img, max_warp=self.homog_max_warp, max_rot_deg=self.homog_max_rot,
+                    img_det, max_warp=self.homog_max_warp, max_rot_deg=self.homog_max_rot,
                     rng=np.random.default_rng(h_seed),
                 )
-                if ph_aug is not None:
-                    img_v = ph_aug(img_v)
                 canvas_vol, _, _ = letterbox_with_meta(
                     img_v, size=self.size, fill=self.letterbox_fill, patch_size=self.patch_size, tight_white=is_cat
                 )
@@ -202,28 +204,30 @@ class VolDecV4Dataset(Dataset):
             else:
                 sb = entry.get("spec_boxes", [])
             fb = entry.get("flavor_boxes", [])
-            boxes = list(sb) + list(fb)
-            if boxes:
-                fg_bb = extract_foreground_bbox(img) if is_cat else None
+            jepa_boxes = list(sb) + list(fb)
+            cf_boxes = list(sb) if self.cf_spec_only else jepa_boxes
+            fg_bb = extract_foreground_bbox(img) if (is_cat and (jepa_boxes or cf_boxes)) else None
+            if jepa_boxes:
                 causal_pm = boxes_to_letterbox_patch_mask(
-                    img.size, boxes, is_catalog=is_cat, fg_bbox=fg_bb, size=self.size, patch_size=self.patch_size
+                    img.size, jepa_boxes, is_catalog=is_cat, fg_bbox=fg_bb, size=self.size, patch_size=self.patch_size
                 )
-                if self.cf_prob > 0.0 and random.random() < self.cf_prob:
-                    img_cf = erase_norm_boxes(img, boxes, is_catalog=is_cat, fg_bbox=fg_bb, ring_pad=4)
-                    # Deterministic identical crop/jitter for z_series counterfactual
+            if cf_boxes and self.cf_prob > 0.0 and random.random() < self.cf_prob:
+                if self.cf_need_ser and ser_torch_state is not None:
+                    img_cf_raw = erase_norm_boxes(img, cf_boxes, is_catalog=is_cat, fg_bbox=fg_bb, ring_pad=4)
                     with torch.random.fork_rng(devices=[]):
                         torch.set_rng_state(ser_torch_state)
-                        x_ser_cf = ser_aug(img_cf)
-                    # Deterministic identical homography warp for z_vol counterfactual
-                    img_v_cf = apply_controlled_homography_jitter(
-                        img_cf, max_warp=self.homog_max_warp, max_rot_deg=self.homog_max_rot,
-                        rng=np.random.default_rng(h_seed),
-                    ) if do_homog else img_cf
-                    canvas_v_cf, _, _ = letterbox_with_meta(
-                        img_v_cf, size=self.size, fill=self.letterbox_fill, patch_size=self.patch_size, tight_white=is_cat
-                    )
-                    x_vol_cf = self.norm(canvas_v_cf)
-                    has_cf = 1
+                        x_ser_cf = ser_aug(img_cf_raw)
+                # Erase AFTER ph_aug so contrast/brightness mean never shifts outside cf_boxes!
+                img_v_base_cf = erase_norm_boxes(img_det, cf_boxes, is_catalog=is_cat, fg_bbox=fg_bb, ring_pad=4)
+                img_v_cf = apply_controlled_homography_jitter(
+                    img_v_base_cf, max_warp=self.homog_max_warp, max_rot_deg=self.homog_max_rot,
+                    rng=np.random.default_rng(h_seed),
+                ) if do_homog else img_v_base_cf
+                canvas_v_cf, _, _ = letterbox_with_meta(
+                    img_v_cf, size=self.size, fill=self.letterbox_fill, patch_size=self.patch_size, tight_white=is_cat
+                )
+                x_vol_cf = self.norm(canvas_v_cf)
+                has_cf = 1
 
         # Mild synthetic jitter on training geo_meta[0] so the 224-d AR-RoPE visual trunk stays sharp
         if self.is_train and self.geo_meta_jitter > 0.0:
@@ -361,6 +365,7 @@ def main():
     ap.add_argument("--eval-scale-prior", action="store_true", help="Evaluate ScalePrior s_scale(q,g) fitted strictly on fit_slice real crops")
     ap.add_argument("--causal-boxes-json", type=Path, default=None, help="Offline catalog causal boxes JSON (spec_boxes + flavor_boxes)")
     ap.add_argument("--cf-prob", type=float, default=0.5, help="Probability of generating counterfactual erased pair per sample")
+    ap.add_argument("--cf-spec-only", action="store_true", help="Exp_Causal_CF_Lite: erase ONLY spec_boxes for x_cf (keep flavor_boxes for causal_jepa only)")
     ap.add_argument("--lambda-cf-vol", type=float, default=0.0, help="Weight for counterfactual invariance loss 1-cos(z_vol(x), z_vol(x_cf))")
     ap.add_argument("--lambda-cf-ser", type=float, default=0.0, help="Weight for counterfactual invariance loss 1-cos(z_series(x), z_series(x_cf))")
     ap.add_argument("--causal-jepa", action="store_true", help="Prioritize causal spec/flavor boxes as JEPA target masks")
@@ -513,7 +518,7 @@ def main():
     print(
         f"[{args.run_name}] V4({args.backbone_type}) scenario={args.scenario} λ_siglip={args.lambda_siglip}(dg={args.dual_gran_siglip}) λ_jepa={args.lambda_jepa}(causal={args.causal_jepa}) "
         f"λ_diff_jepa={args.lambda_diff_jepa}(sz={args.diff_input_size}) λ_dec1={args.lambda_dec1} λ_app={args.lambda_app} λ_dec2={args.lambda_dec2}(ce={not args.dec2_no_ce}) "
-        f"cf_v={args.lambda_cf_vol} cf_s={args.lambda_cf_ser} blora={args.branch_lora}(r={args.branch_lora_rank}) cov={args.beta_decorr} "
+        f"cf_v={args.lambda_cf_vol} cf_s={args.lambda_cf_ser} cf_spec={args.cf_spec_only} blora={args.branch_lora}(r={args.branch_lora_rank}) cov={args.beta_decorr} "
         f"pure_geo={args.vol_pure_geo} λ_replay={args.lambda_replay} hue_safe={args.flavor_hue_protect} lora_wd={args.lora_weight_decay} "
         f"shallow={args.unlock_shallow_ln_bias}({args.shallow_layers}) ar_alpha={args.ar_alpha} homog={args.homog_max_warp} fill={args.letterbox_fill} "
         f"diff={args.diff_dir.name if args.diff_dir else 'None'}(max={args.diff_max_per_sku}) "
@@ -675,7 +680,7 @@ def main():
         allowed_set = set(sorted_train_skus)
         train_causal_boxes = {sid: all_cb[sid] for sid in sorted_train_skus if sid in all_cb}
         assert set(train_causal_boxes.keys()).issubset(allowed_set), "Causal boxes leaked non-train SKU!"
-        print(f"[{args.run_name}] Loaded causal boxes strictly for {len(train_causal_boxes)}/{len(sorted_train_skus)} train SKUs (cf_prob={args.cf_prob}, causal_jepa={args.causal_jepa})", flush=True)
+        print(f"[{args.run_name}] Loaded causal boxes strictly for {len(train_causal_boxes)}/{len(sorted_train_skus)} train SKUs (cf_prob={args.cf_prob}, cf_spec_only={args.cf_spec_only}, causal_jepa={args.causal_jepa})", flush=True)
 
     ds = VolDecV4Dataset(
         fit_records, size=args.size, patch_size=model.patch_size, is_train=True,
@@ -686,6 +691,8 @@ def main():
         flavor_hue_protect=args.flavor_hue_protect,
         causal_boxes=train_causal_boxes,
         cf_prob=args.cf_prob if (args.lambda_cf_vol > 0.0 or args.lambda_cf_ser > 0.0) else 0.0,
+        cf_spec_only=args.cf_spec_only,
+        cf_need_ser=(args.lambda_cf_ser > 0.0),
     )
     sampler = TwinClusterBatchSampler(
         [r["sku_id"] for r in fit_records],
@@ -1006,6 +1013,7 @@ def main():
         "eval_scale_prior": bool(args.eval_scale_prior),
         "causal_jepa": bool(args.causal_jepa),
         "cf_prob": float(args.cf_prob),
+        "cf_spec_only": bool(args.cf_spec_only),
         "lambda_cf_vol": float(args.lambda_cf_vol),
         "lambda_cf_ser": float(args.lambda_cf_ser),
         "dual_gran_siglip": bool(args.dual_gran_siglip),
