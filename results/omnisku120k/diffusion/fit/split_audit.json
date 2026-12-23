@@ -1,0 +1,22 @@
+{
+  "data_dir": "/datadrive/haoyu/VolDec/data/omnisku120k",
+  "reg_jsonl": "/datadrive/haoyu/VolDec/data/omnisku120k/diffusion_registered_pairs.jsonl",
+  "n_train_pairs": 117173,
+  "n_train_skus": 27260,
+  "n_train_clusters": 18925,
+  "n_train_scenes": 107690,
+  "n_dev_pairs": 2460,
+  "n_dev_skus": 561,
+  "n_dev_clusters": 388,
+  "n_dev_scenes": 2341,
+  "train_keys_sha256": "a82e5c2a1e67c7dea2d2ac18cd28e710a3b20d61b485c005927dd3486282799f",
+  "dev_keys_sha256": "f3aecd12140f4f7d11d348816961489d70b23a1f6b8f173a9da76a7e7fede949",
+  "split_sha256": "4b1e3755ccf63230d0269822ff984e75bfb299b86a98e306c2d1a348239aff2f",
+  "zero_leakage_checks": {
+    "train_dev_sku_disjoint": true,
+    "train_dev_cluster_disjoint": true,
+    "train_dev_scene_disjoint": true,
+    "test_sku_overlap": 0,
+    "forbidden_scene_overlap": 0
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "data_dir": "/datadrive/haoyu/VolDec/data/omnisku120k",
+  "out_jsonl": "/datadrive/haoyu/VolDec/data/omnisku120k/diffusion_registered_pairs.jsonl",
+  "seed": 42,
+  "max_skus": 0,
+  "elapsed_sec": 541.2,
+  "candidate_skus": 51006,
+  "candidate_pairs": 378213,
+  "accepted_pairs": 119633,
+  "accept_rate_pct": 31.63,
+  "n_train_pairs": 117173,
+  "n_train_skus": 27260,
+  "n_train_clusters": 18925,
+  "n_train_scenes": 107690,
+  "n_dev_pairs": 2460,
+  "n_dev_skus": 561,
+  "n_dev_clusters": 388,
+  "n_dev_scenes": 2341,
+  "by_cluster_type_accepted": {
+    "Easy": 53824,
+    "Volume-Confused": 38217,
+    "Flavor-Confused": 27592
+  },
+  "reject_stats": {
+    "ok": 119633,
+    "low_corr": 109367,
+    "few_inliers": 45500,
+    "few_matches": 44482,
+    "small_span": 27976,
+    "bad_quad": 22609,
+    "low_score": 5870,
+    "no_h": 2406,
+    "low_cov": 330,
+    "near_copy": 21,
+    "no_desc": 11,
+    "cat_no_desc": 8
+  },
+  "reg_split_sha256": "642a229deac75507312d4aa3f088159465b51d2ae628df04a2186e6d12c62381",
+  "zero_leakage_checks": {
+    "train_dev_sku_disjoint": true,
+    "train_dev_cluster_disjoint": true,
+    "train_dev_scene_disjoint": true,
+    "source_split_sha256": "cfe7c4459459ddc0e825a2304e5368d2d9b062c16fbff2a668a6d4a9e3918d47"
+  }
+}

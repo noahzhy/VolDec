@@ -1,0 +1,29 @@
+{
+  "data_dir": "/datadrive/haoyu/VolDec/data/omnisku120k",
+  "seed": 42,
+  "dev_skus_target": 1000,
+  "n_catalog_train_skus": 51051,
+  "n_has_both_raw_pairs": 380456,
+  "n_forbidden_scenes": 103167,
+  "n_dropped_forbidden_scene_pairs": 0,
+  "dropped_forbidden_scene_frac": 0.0,
+  "n_dropped_dev_scene_pairs": 2243,
+  "n_train_pairs": 370783,
+  "n_train_skus": 50006,
+  "n_train_clusters": 33651,
+  "n_train_scenes": 327930,
+  "n_dev_pairs": 7430,
+  "n_dev_skus": 1000,
+  "n_dev_clusters": 685,
+  "n_dev_scenes": 7097,
+  "train_keys_sha256": "7241890264ce1b8eb3ea161cbd55ad7f27ed37b6ee56f815707d35b5e5582d0c",
+  "dev_keys_sha256": "8ab45367411069487b894775a6ebce7e763be754ca5c7000561b2f8ddecbfc80",
+  "split_sha256": "cfe7c4459459ddc0e825a2304e5368d2d9b062c16fbff2a668a6d4a9e3918d47",
+  "zero_leakage_checks": {
+    "train_dev_sku_disjoint": true,
+    "train_dev_cluster_disjoint": true,
+    "train_dev_scene_disjoint": true,
+    "test_sku_overlap": 0,
+    "forbidden_scene_overlap": 0
+  }
+}

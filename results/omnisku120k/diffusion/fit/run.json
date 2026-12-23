@@ -1,0 +1,50 @@
+{
+  "data_dir": "/datadrive/haoyu/VolDec/data/omnisku120k",
+  "reg_jsonl": "/datadrive/haoyu/VolDec/data/omnisku120k/diffusion_registered_pairs.jsonl",
+  "weights": "/datadrive/haoyu/VolDec/third_party/train-product-diffusion/assets/weights",
+  "out": "/datadrive/haoyu/VolDec/results/omnisku120k/diffusion/fit",
+  "size": 384,
+  "rank": 32,
+  "epochs": 30,
+  "steps": 400,
+  "batch": 16,
+  "grad_accum": 1,
+  "lr": 0.00015,
+  "eta_min": 1e-05,
+  "warmup_steps": 200,
+  "const_frac": 0.55,
+  "min_epochs": 20,
+  "patience": 4,
+  "min_delta": 0.00015,
+  "max_dev": 1024,
+  "dev_skus": 1000,
+  "cat_cache_max": 512,
+  "num_workers": 8,
+  "resume": null,
+  "seed": 42,
+  "smoke": false,
+  "world_size": 2,
+  "global_batch": 32,
+  "pairs_per_epoch": 12800,
+  "config": {
+    "diffusion": {
+      "rank": 32,
+      "denoise": [
+        525,
+        375,
+        230,
+        90
+      ],
+      "train_size": 384
+    }
+  },
+  "split_sha256": "4b1e3755ccf63230d0269822ff984e75bfb299b86a98e306c2d1a348239aff2f",
+  "n_train_skus": 27260,
+  "n_train_pairs": 117173,
+  "n_dev_skus": 561,
+  "n_dev_pairs": 2460,
+  "n_dev_eval": 1024,
+  "trainable_params": 3493060,
+  "total_opt_steps": 12000,
+  "schedule_preview": "s0=1.50e-05, s200=1.50e-04, s6600=1.50e-04, s9000=9.22e-05, s12000=1.00e-05"
+}

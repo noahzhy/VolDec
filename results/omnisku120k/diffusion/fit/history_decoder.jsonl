@@ -1,0 +1,12 @@
+{"stage": "decoder", "epoch": 1, "train": 0.430093, "dev": 0.416042, "best_dev": 0.416042, "lr": 0.00177444, "ep_sec": 70.1, "elapsed_sec": 70.1, "peak_vram_gb": 2.68}
+{"stage": "decoder", "epoch": 2, "train": 0.423484, "dev": 0.411392, "best_dev": 0.411392, "lr": 0.00169952, "ep_sec": 67.6, "elapsed_sec": 137.7, "peak_vram_gb": 2.68}
+{"stage": "decoder", "epoch": 3, "train": 0.413725, "dev": 0.407202, "best_dev": 0.407202, "lr": 0.00158033, "ep_sec": 67.5, "elapsed_sec": 205.3, "peak_vram_gb": 2.68}
+{"stage": "decoder", "epoch": 4, "train": 0.414793, "dev": 0.40564, "best_dev": 0.40564, "lr": 0.001425, "ep_sec": 67.7, "elapsed_sec": 273.2, "peak_vram_gb": 2.68}
+{"stage": "decoder", "epoch": 5, "train": 0.408899, "dev": 0.404606, "best_dev": 0.404606, "lr": 0.00124411, "ep_sec": 67.5, "elapsed_sec": 340.8, "peak_vram_gb": 2.68}
+{"stage": "decoder", "epoch": 6, "train": 0.407459, "dev": 0.401729, "best_dev": 0.401729, "lr": 0.00105, "ep_sec": 67.6, "elapsed_sec": 408.4, "peak_vram_gb": 2.68}
+{"stage": "decoder", "epoch": 7, "train": 0.397462, "dev": 0.400213, "best_dev": 0.400213, "lr": 0.00085589, "ep_sec": 67.8, "elapsed_sec": 476.2, "peak_vram_gb": 2.68}
+{"stage": "decoder", "epoch": 8, "train": 0.399346, "dev": 0.396699, "best_dev": 0.396699, "lr": 0.000675, "ep_sec": 67.5, "elapsed_sec": 543.7, "peak_vram_gb": 2.68}
+{"stage": "decoder", "epoch": 9, "train": 0.397609, "dev": 0.395781, "best_dev": 0.395781, "lr": 0.00051967, "ep_sec": 67.6, "elapsed_sec": 611.3, "peak_vram_gb": 2.68}
+{"stage": "decoder", "epoch": 10, "train": 0.395821, "dev": 0.394339, "best_dev": 0.394339, "lr": 0.00040048, "ep_sec": 67.4, "elapsed_sec": 678.8, "peak_vram_gb": 2.68}
+{"stage": "decoder", "epoch": 11, "train": 0.397743, "dev": 0.394578, "best_dev": 0.394339, "lr": 0.00032556, "ep_sec": 67.6, "elapsed_sec": 746.4, "peak_vram_gb": 2.68}
+{"stage": "decoder", "epoch": 12, "train": 0.396301, "dev": 0.394653, "best_dev": 0.394339, "lr": 0.0003, "ep_sec": 67.7, "elapsed_sec": 814.1, "peak_vram_gb": 2.68}
