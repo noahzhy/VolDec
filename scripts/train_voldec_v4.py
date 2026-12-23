@@ -388,7 +388,25 @@ def main():
     ap.add_argument("--unseen-dev", action="store_true", help="Carve 15% train-dev strictly from SEEN clusters in unseen40 scenario")
     ap.add_argument("--save-feats", action="store_true")
     ap.add_argument("--seed", type=int, default=42)
+    # OmniSKU-120K DDP Stage 2 extensions (backward-compatible; unused on mvp1000)
+    ap.add_argument("--omnisku-dir", type=Path, default=None, help="Enable OmniSKU-120K Stage 2 DDP pipeline")
+    ap.add_argument("--stage1-ckpt", type=Path, default=None, help="Stage 1 unfrozen backbone checkpoint (stage1_best.pt)")
+    ap.add_argument("--text-embeds-pt", type=Path, default=None, help="Precomputed offline bilingual text embeds cache")
+    ap.add_argument("--omnisku-out-dir", type=Path, default=Path("/datadrive/haoyu/VolDec/results/omnisku120k/checkpoints"))
+    ap.add_argument("--omnisku-metrics-dir", type=Path, default=Path("/datadrive/haoyu/VolDec/results/omnisku120k/metrics"))
+    ap.add_argument("--twin-skus-per-gpu", type=int, default=9)
+    ap.add_argument("--easy-skus-per-gpu", type=int, default=3)
+    ap.add_argument("--num-workers", type=int, default=6)
+    ap.add_argument("--patience", type=int, default=4)
+    ap.add_argument("--monitor-queries", type=int, default=8000)
+    ap.add_argument("--monitor-gallery-min", type=int, default=12000)
+    ap.add_argument("--smoke-subset", action="store_true")
     args = ap.parse_args()
+
+    if args.omnisku_dir is not None:
+        from voldec.train_stage2_omnisku import run_omnisku_stage2_ddp
+        run_omnisku_stage2_ddp(args)
+        return
 
     set_seed(args.seed)
     device = torch.device(args.device if torch.cuda.is_available() else "cpu")

@@ -22,6 +22,85 @@ _SPEC_RE = re.compile(
     flags=re.IGNORECASE,
 )
 
+_SPEC_RE_BILINGUAL = re.compile(
+    r"(?:\d+(?:\.\d+)?\s*(?:fl\s*oz|oz|ml|l|ct|count|pk|pack|g|kg|lb)(?![a-zA-Z]))"
+    r"|(?:\d+(?:\.\d+)?\s*(?:[×x*]\s*\d+(?:\.\d+)?\s*)?(?:毫升|升|千克|克|斤|公斤|瓶|罐|听|支|片|粒|袋|包|盒|桶|件|组|联|提|只|根|枚|卷|张|抽|条|杯))"
+    r"|(?:\d+\s*[×x*]\s*\d+(?:\.\d+)?\s*(?:ml|g|l|oz|毫升|克|升)?)",
+    flags=re.IGNORECASE,
+)
+
+_BILINGUAL_TOK_RE = re.compile(r"[a-z]+|[\u4e00-\u9fff]")
+
+
+def build_dual_granularity_prompts_bilingual(sorted_skus: list[str], sku_meta: dict) -> tuple[list[str], list[str]]:
+    """Build bilingual (EN + CJK) (macro_prompts, diff_prompts) per SKU.
+
+    Separates shared cluster brand/series tokens (English words & CJK characters)
+    from SKU-unique flavor/variant tokens and exact numeric/unit specs.
+    """
+    from collections import defaultdict
+    by_cl = defaultdict(list)
+    for sid in sorted_skus:
+        by_cl[sku_meta[sid]["cluster_id"]].append(sid)
+
+    cl_common = {}
+    for cid, sids in by_cl.items():
+        tok_sets = []
+        for sid in sids:
+            clean = re.sub(r"\s+", " ", (sku_meta[sid].get("sku_name") or "").strip().lower())
+            no_sp = _SPEC_RE_BILINGUAL.sub(" ", clean)
+            toks = set(_BILINGUAL_TOK_RE.findall(no_sp))
+            tok_sets.append(toks)
+        if len(tok_sets) >= 2:
+            cl_common[cid] = set.intersection(*tok_sets)
+        else:
+            cl_common[cid] = set()
+
+    macro_prompts, diff_prompts = [], []
+    for sid in sorted_skus:
+        cid = sku_meta[sid]["cluster_id"]
+        raw = re.sub(r"\s+", " ", (sku_meta[sid].get("sku_name") or "").strip().lower())
+        specs = list(dict.fromkeys(re.sub(r"\s+", "", m.group(0).lower()) for m in _SPEC_RE_BILINGUAL.finditer(raw)))
+        no_spec = re.sub(r"\s+", " ", _SPEC_RE_BILINGUAL.sub(" ", raw)).strip()
+        common = cl_common.get(cid, set())
+
+        all_toks = _BILINGUAL_TOK_RE.findall(no_spec)
+        if common:
+            common_toks = [t for t in all_toks if t in common]
+            other_toks = [t for t in all_toks if t not in common]
+            # Preserve readable CJK adjacency without extra spaces between CJK chars
+            macro_txt = _join_bilingual(common_toks + other_toks[:6])
+            diff_toks = list(dict.fromkeys(other_toks))
+            diff_txt_body = _join_bilingual(diff_toks[:16])
+        else:
+            macro_txt = no_spec or raw
+            diff_txt_body = _join_bilingual(list(dict.fromkeys(all_toks))[:16])
+
+        macro_prompts.append(macro_txt or raw)
+        if specs and diff_txt_body:
+            diff_prompts.append(f"spec {' '.join(specs)} | {diff_txt_body}")
+        elif specs:
+            diff_prompts.append(f"spec {' '.join(specs)}")
+        elif diff_txt_body:
+            diff_prompts.append(diff_txt_body)
+        else:
+            diff_prompts.append(build_sku_text_prompt(raw))
+    return macro_prompts, diff_prompts
+
+
+def _join_bilingual(tokens: list[str]) -> str:
+    if not tokens:
+        return ""
+    parts = [tokens[0]]
+    for tok in tokens[1:]:
+        prev = parts[-1]
+        both_cjk = (len(tok) == 1 and "\u4e00" <= tok <= "\u9fff") and (len(prev) >= 1 and "\u4e00" <= prev[-1] <= "\u9fff")
+        if both_cjk:
+            parts[-1] = prev + tok
+        else:
+            parts.append(tok)
+    return " ".join(parts)
+
 
 def build_sku_text_prompt(sku_name: str) -> str:
     """Lowercase SKU title and prepend extracted exact volume/count spec tokens."""
@@ -227,22 +306,29 @@ class DualGranularitySigLIP2Aux(nn.Module):
 
     def __init__(
         self,
-        model_dir: str,
-        macro_prompts: list[str],
-        diff_prompts: list[str],
+        model_dir: str | None = None,
+        macro_prompts: list[str] | None = None,
+        diff_prompts: list[str] | None = None,
         device: torch.device | str = "cpu",
         series_dim: int = 1024,
         detail_dim: int = 128,
         twin_weight: float = 4.0,
         batch_size: int = 128,
+        precomputed_macro_emb: torch.Tensor | None = None,
+        precomputed_diff_emb: torch.Tensor | None = None,
     ):
         super().__init__()
         self.twin_weight = float(twin_weight)
-        macro_emb = SigLIP2TextAuxiliary.encode_texts(macro_prompts, model_dir=str(model_dir), device=device, batch_size=batch_size)
-        diff_emb = SigLIP2TextAuxiliary.encode_texts(diff_prompts, model_dir=str(model_dir), device=device, batch_size=batch_size)
+        if precomputed_macro_emb is not None and precomputed_diff_emb is not None:
+            macro_emb = precomputed_macro_emb.detach().cpu()
+            diff_emb = precomputed_diff_emb.detach().cpu()
+        else:
+            assert model_dir is not None and macro_prompts is not None and diff_prompts is not None
+            macro_emb = SigLIP2TextAuxiliary.encode_texts(macro_prompts, model_dir=str(model_dir), device=device, batch_size=batch_size)
+            diff_emb = SigLIP2TextAuxiliary.encode_texts(diff_prompts, model_dir=str(model_dir), device=device, batch_size=batch_size)
         self.text_dim = int(macro_emb.shape[1])
-        self.register_buffer("macro_text_emb", macro_emb.cpu(), persistent=True)
-        self.register_buffer("diff_text_emb", diff_emb.cpu(), persistent=True)
+        self.register_buffer("macro_text_emb", macro_emb, persistent=True)
+        self.register_buffer("diff_text_emb", diff_emb, persistent=True)
 
         self.series_proj = nn.Sequential(
             nn.LayerNorm(series_dim),
@@ -289,10 +375,10 @@ class DualGranularitySigLIP2Aux(nn.Module):
         uniq_skus, first_idx = torch.unique(sku_labels, return_inverse=True)
         uniq_clusters = torch.zeros_like(uniq_skus)
         uniq_clusters[first_idx] = cluster_labels
-        u_cpu = uniq_skus.cpu()
+        u_idx = uniq_skus.to(self.macro_text_emb.device)
 
         # Macro: z_series <-> macro_text_emb (cluster-level positives)
-        m_txt = self.macro_text_emb[u_cpu].to(device, dtype=torch.float32)
+        m_txt = self.macro_text_emb[u_idx].to(device, dtype=torch.float32)
         if z_series.shape[-1] == self.text_dim:
             v_ser = F.normalize(z_series.float() + self.series_proj(z_series.float()).float(), dim=-1)
         else:
@@ -301,7 +387,7 @@ class DualGranularitySigLIP2Aux(nn.Module):
         l_macro = self._sigmoid_loss(v_ser, m_txt, same_cl, torch.zeros_like(same_cl), self.log_scale_s, self.bias_s, 1.0)
 
         # Detail: 1-head saliency attention pool + masked avg -> diff_text_emb (SKU-level, hard twins=4.0x)
-        d_txt = self.diff_text_emb[u_cpu].to(device, dtype=torch.float32)
+        d_txt = self.diff_text_emb[u_idx].to(device, dtype=torch.float32)
         zd_f = z_detail.float()
         dm_f = det_mask.float()
         d_avg = (zd_f * dm_f.unsqueeze(-1)).sum(dim=1) / dm_f.sum(dim=1, keepdim=True).clamp(min=1.0)
