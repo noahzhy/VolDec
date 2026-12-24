@@ -563,6 +563,7 @@ def main():
     ap.add_argument("--val-limit", type=int, default=0)
     ap.add_argument("--mining-limit", type=int, default=0)
     ap.add_argument("--verify-gradcache", action="store_true")
+    ap.add_argument("--resume", type=Path, default=None, help="Resume unfrozen suffix weights + history from saved checkpoint")
     ap.add_argument("--seed", type=int, default=42)
     args = ap.parse_args()
 
@@ -629,6 +630,35 @@ def main():
         verify_gradcache_parity(prefix, suffix_raw, device, args.backbone, split_layer=args.split_layer, B_pairs=8, chunk=4)
     barrier(is_ddp)
 
+    # Optional resume from saved unfrozen checkpoint (no optimizer states stored)
+    start_epoch = 1
+    best_r1 = -1.0
+    history = []
+    if args.resume is not None:
+        ck_res = torch.load(str(args.resume), map_location="cpu", weights_only=False)
+        mapped: dict[str, torch.Tensor] = {}
+        for k, v in ck_res["unfrozen_backbone"].items():
+            if k.startswith("blocks."):
+                parts = k.split(".", 2)
+                idx_blk = int(parts[1]) - args.split_layer
+                if idx_blk < 0:
+                    raise ValueError(f"Resume key {k} belongs below split_layer={args.split_layer}")
+                mapped[f"blocks.{idx_blk}.{parts[2]}"] = v
+            else:
+                mapped[k] = v
+        suffix_raw.load_state_dict(mapped, strict=True)
+        suffix_raw.to(device)
+        start_epoch = int(ck_res["epoch"]) + 1
+        history = list(ck_res.get("history", []))
+        best_r1 = max([float(h["val_seen"]["overall"]["R@1"]) for h in history] + [-1.0])
+        if is_main(rank):
+            print(
+                f"[Resume] Loaded {args.resume} (strict=True, {len(mapped)} keys) | "
+                f"completed_epoch={ck_res['epoch']} best_r1={best_r1:.2f}% -> resuming from epoch={start_epoch}",
+                flush=True,
+            )
+    barrier(is_ddp)
+
     suffix_ddp = DDP(suffix_raw, device_ids=[local_rank], find_unused_parameters=False) if is_ddp else suffix_raw
 
     bb_params = list(suffix_raw.blocks.parameters())
@@ -641,12 +671,20 @@ def main():
     est_steps_per_ep = args.max_steps if args.max_steps > 0 else max(1, len(train_records) // (args.pairs_per_gpu * world_size))
     total_steps = args.epochs * est_steps_per_ep
     warmup_steps = max(1, int(total_steps * args.warmup_frac))
+    resume_step = (start_epoch - 1) * est_steps_per_ep
+    if args.resume is not None and is_main(rank):
+        print(f"[Resume] resume_step={resume_step}/{total_steps} (50-step AdamW cold-moment soft ramp enabled)", flush=True)
 
     def lr_lambda(step: int) -> float:
-        if step < warmup_steps:
-            return float(step + 1) / float(warmup_steps)
-        prog = float(step - warmup_steps) / float(max(1, total_steps - warmup_steps))
-        return max(0.02, 0.5 * (1.0 + math.cos(math.pi * min(1.0, prog))))
+        step_eff = step + resume_step
+        if step_eff < warmup_steps:
+            base = float(step_eff + 1) / float(warmup_steps)
+        else:
+            prog = float(step_eff - warmup_steps) / float(max(1, total_steps - warmup_steps))
+            base = max(0.02, 0.5 * (1.0 + math.cos(math.pi * min(1.0, prog))))
+        if resume_step > 0 and step < 50:
+            base *= float(step + 1) / 50.0
+        return base
 
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lr_lambda)
 
@@ -655,13 +693,11 @@ def main():
         is_train=True, photo_aug_prob=args.photo_aug_prob,
     )
 
-    best_r1 = -1.0
-    history = []
-    global_step = 0
+    global_step = resume_step
     hard_neighbors = None
     t_start = time.time()
 
-    for ep in range(1, args.epochs + 1):
+    for ep in range(start_epoch, args.epochs + 1):
         if ep >= 2:
             if is_main(rank):
                 print(f"\n[Stage 1 DINOv3 DDP] === Epoch {ep}: Mining Top-50 Hard Neighbors ===", flush=True)
