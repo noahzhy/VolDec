@@ -1,0 +1,375 @@
+{
+  "best_mon_gated_r1": 90.0,
+  "blur_filter_stats": {
+    "enabled": true,
+    "blur_scores_json": "/datadrive/haoyu/VolDec/data/omnisku120k/stage2_train_blur_scores.json",
+    "blur_filter_pct": 0.12,
+    "blur_filter_vol_pct": 0.15,
+    "th_global_q": 0.18619,
+    "th_vol_q": 0.24422,
+    "n_before": 255507,
+    "n_after": 219274,
+    "n_dropped": 36233,
+    "drop_pct_actual": 14.18,
+    "rescued_skus_fallback": 571,
+    "by_slice": {
+      "easy": {
+        "before": 62845,
+        "after": 52728,
+        "dropped": 10117,
+        "drop_pct": 16.1
+      },
+      "flavor": {
+        "before": 76080,
+        "after": 67236,
+        "dropped": 8844,
+        "drop_pct": 11.62
+      },
+      "type_microtext": {
+        "before": 7913,
+        "after": 6709,
+        "dropped": 1204,
+        "drop_pct": 15.22
+      },
+      "volume": {
+        "before": 116582,
+        "after": 99310,
+        "dropped": 17272,
+        "drop_pct": 14.82
+      }
+    }
+  },
+  "history": [
+    {
+      "epoch": 1,
+      "train_sec": 843.4,
+      "peak_vram_gb": 16.86,
+      "losses": {
+        "total": 3.20325,
+        "ser": 1.28395,
+        "vol": 0.49179,
+        "dec": 0.04126,
+        "det": 0.73911,
+        "sig": 0.78023,
+        "cf_v": 0.05574,
+        "has_cf_n": 13.05083,
+        "jepa": 0.38463,
+        "replay": 0.25656,
+        "cka_sv": 0.73921
+      },
+      "val_seen_monitor": {
+        "n_queries": 8000,
+        "n_gallery": 15120,
+        "s1_overall": 83.9,
+        "gated_overall": 88.01,
+        "gain_pp": 4.11,
+        "tsr": 4.84,
+        "easy": 92.4,
+        "volume": 80.88,
+        "type_ar": 80.25,
+        "type_scale": 82.02,
+        "type_microtext": 84.24,
+        "flavor": 88.03,
+        "eval_sec": 74.8
+      }
+    },
+    {
+      "epoch": 2,
+      "train_sec": 844.1,
+      "peak_vram_gb": 16.75,
+      "losses": {
+        "total": 2.32386,
+        "ser": 1.14717,
+        "vol": 0.27782,
+        "dec": 0.04459,
+        "det": 0.38007,
+        "sig": 0.57437,
+        "cf_v": 0.03602,
+        "has_cf_n": 12.92,
+        "jepa": 0.2429,
+        "replay": 0.31121,
+        "cka_sv": 0.71414
+      },
+      "val_seen_monitor": {
+        "n_queries": 8000,
+        "n_gallery": 15120,
+        "s1_overall": 83.53,
+        "gated_overall": 89.29,
+        "gain_pp": 5.76,
+        "tsr": 4.2,
+        "easy": 92.86,
+        "volume": 83.54,
+        "type_ar": 82.9,
+        "type_scale": 83.79,
+        "type_microtext": 89.7,
+        "flavor": 89.22,
+        "eval_sec": 73.6
+      }
+    },
+    {
+      "epoch": 3,
+      "train_sec": 846.8,
+      "peak_vram_gb": 16.64,
+      "losses": {
+        "total": 2.15175,
+        "ser": 1.12007,
+        "vol": 0.24023,
+        "dec": 0.04444,
+        "det": 0.3127,
+        "sig": 0.50612,
+        "cf_v": 0.03376,
+        "has_cf_n": 12.75583,
+        "jepa": 0.22437,
+        "replay": 0.31213,
+        "cka_sv": 0.71233
+      },
+      "val_seen_monitor": {
+        "n_queries": 8000,
+        "n_gallery": 15120,
+        "s1_overall": 82.21,
+        "gated_overall": 88.97,
+        "gain_pp": 6.76,
+        "tsr": 4.17,
+        "easy": 92.48,
+        "volume": 84.24,
+        "type_ar": 83.58,
+        "type_scale": 84.98,
+        "type_microtext": 89.09,
+        "flavor": 87.52,
+        "eval_sec": 73.8
+      }
+    },
+    {
+      "epoch": 4,
+      "train_sec": 839.2,
+      "peak_vram_gb": 16.75,
+      "losses": {
+        "total": 2.03288,
+        "ser": 1.1015,
+        "vol": 0.2132,
+        "dec": 0.0439,
+        "det": 0.27003,
+        "sig": 0.45906,
+        "cf_v": 0.03069,
+        "has_cf_n": 12.6475,
+        "jepa": 0.21221,
+        "replay": 0.31019,
+        "cka_sv": 0.70606
+      },
+      "val_seen_monitor": {
+        "n_queries": 8000,
+        "n_gallery": 15120,
+        "s1_overall": 81.43,
+        "gated_overall": 89.0,
+        "gain_pp": 7.57,
+        "tsr": 4.06,
+        "easy": 92.23,
+        "volume": 84.16,
+        "type_ar": 83.47,
+        "type_scale": 84.58,
+        "type_microtext": 90.3,
+        "flavor": 88.4,
+        "eval_sec": 73.6
+      }
+    },
+    {
+      "epoch": 5,
+      "train_sec": 846.5,
+      "peak_vram_gb": 16.76,
+      "losses": {
+        "total": 1.94625,
+        "ser": 1.09285,
+        "vol": 0.19667,
+        "dec": 0.04367,
+        "det": 0.23121,
+        "sig": 0.41672,
+        "cf_v": 0.02928,
+        "has_cf_n": 12.73167,
+        "jepa": 0.20511,
+        "replay": 0.31228,
+        "cka_sv": 0.70467
+      },
+      "val_seen_monitor": {
+        "n_queries": 8000,
+        "n_gallery": 15120,
+        "s1_overall": 81.64,
+        "gated_overall": 89.44,
+        "gain_pp": 7.8,
+        "tsr": 3.96,
+        "easy": 92.45,
+        "volume": 85.14,
+        "type_ar": 84.54,
+        "type_scale": 85.18,
+        "type_microtext": 91.52,
+        "flavor": 88.53,
+        "eval_sec": 73.4
+      }
+    },
+    {
+      "epoch": 6,
+      "train_sec": 838.7,
+      "peak_vram_gb": 16.64,
+      "losses": {
+        "total": 1.86958,
+        "ser": 1.07845,
+        "vol": 0.18087,
+        "dec": 0.04325,
+        "det": 0.20346,
+        "sig": 0.38328,
+        "cf_v": 0.02909,
+        "has_cf_n": 12.72083,
+        "jepa": 0.19705,
+        "replay": 0.30967,
+        "cka_sv": 0.70013
+      },
+      "val_seen_monitor": {
+        "n_queries": 8000,
+        "n_gallery": 15120,
+        "s1_overall": 81.82,
+        "gated_overall": 89.79,
+        "gain_pp": 7.97,
+        "tsr": 3.79,
+        "easy": 92.55,
+        "volume": 85.35,
+        "type_ar": 85.16,
+        "type_scale": 83.99,
+        "type_microtext": 91.52,
+        "flavor": 89.72,
+        "eval_sec": 73.2
+      }
+    },
+    {
+      "epoch": 7,
+      "train_sec": 840.1,
+      "peak_vram_gb": 17.16,
+      "losses": {
+        "total": 1.81127,
+        "ser": 1.07122,
+        "vol": 0.16616,
+        "dec": 0.04308,
+        "det": 0.18367,
+        "sig": 0.35109,
+        "cf_v": 0.02857,
+        "has_cf_n": 13.035,
+        "jepa": 0.19174,
+        "replay": 0.30963,
+        "cka_sv": 0.70024
+      },
+      "val_seen_monitor": {
+        "n_queries": 8000,
+        "n_gallery": 15120,
+        "s1_overall": 81.69,
+        "gated_overall": 89.94,
+        "gain_pp": 8.25,
+        "tsr": 3.75,
+        "easy": 92.58,
+        "volume": 85.76,
+        "type_ar": 85.61,
+        "type_scale": 84.39,
+        "type_microtext": 91.52,
+        "flavor": 89.78,
+        "eval_sec": 73.8
+      }
+    },
+    {
+      "epoch": 8,
+      "train_sec": 839.9,
+      "peak_vram_gb": 16.73,
+      "losses": {
+        "total": 1.78331,
+        "ser": 1.07076,
+        "vol": 0.15976,
+        "dec": 0.04301,
+        "det": 0.17371,
+        "sig": 0.33482,
+        "cf_v": 0.02773,
+        "has_cf_n": 12.9375,
+        "jepa": 0.18658,
+        "replay": 0.305,
+        "cka_sv": 0.69977
+      },
+      "val_seen_monitor": {
+        "n_queries": 8000,
+        "n_gallery": 15120,
+        "s1_overall": 81.65,
+        "gated_overall": 90.0,
+        "gain_pp": 8.35,
+        "tsr": 3.75,
+        "easy": 92.78,
+        "volume": 85.76,
+        "type_ar": 85.5,
+        "type_scale": 84.58,
+        "type_microtext": 92.12,
+        "flavor": 89.59,
+        "eval_sec": 72.9
+      }
+    },
+    {
+      "epoch": 9,
+      "train_sec": 838.7,
+      "peak_vram_gb": 17.07,
+      "losses": {
+        "total": 1.75473,
+        "ser": 1.06505,
+        "vol": 0.15367,
+        "dec": 0.04294,
+        "det": 0.16304,
+        "sig": 0.31897,
+        "cf_v": 0.02823,
+        "has_cf_n": 12.7325,
+        "jepa": 0.18511,
+        "replay": 0.30718,
+        "cka_sv": 0.70164
+      },
+      "val_seen_monitor": {
+        "n_queries": 8000,
+        "n_gallery": 15120,
+        "s1_overall": 81.77,
+        "gated_overall": 89.88,
+        "gain_pp": 8.11,
+        "tsr": 3.76,
+        "easy": 92.6,
+        "volume": 85.63,
+        "type_ar": 85.38,
+        "type_scale": 84.39,
+        "type_microtext": 92.12,
+        "flavor": 89.59,
+        "eval_sec": 73.1
+      }
+    },
+    {
+      "epoch": 10,
+      "train_sec": 843.2,
+      "peak_vram_gb": 16.96,
+      "losses": {
+        "total": 1.7568,
+        "ser": 1.06825,
+        "vol": 0.15284,
+        "dec": 0.0429,
+        "det": 0.16497,
+        "sig": 0.31747,
+        "cf_v": 0.02789,
+        "has_cf_n": 12.86417,
+        "jepa": 0.18284,
+        "replay": 0.3075,
+        "cka_sv": 0.70083
+      },
+      "val_seen_monitor": {
+        "n_queries": 8000,
+        "n_gallery": 15120,
+        "s1_overall": 81.74,
+        "gated_overall": 89.86,
+        "gain_pp": 8.12,
+        "tsr": 3.84,
+        "easy": 92.66,
+        "volume": 85.55,
+        "type_ar": 85.27,
+        "type_scale": 84.39,
+        "type_microtext": 92.12,
+        "flavor": 89.53,
+        "eval_sec": 73.3
+      }
+    }
+  ],
+  "total_sec": 9159.8
+}

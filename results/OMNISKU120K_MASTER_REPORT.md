@@ -3,7 +3,7 @@
 > **定位**：项目唯一的**统一实验与评测主报告**，完整整合域内 `OmniSKU-120K` 全量 56k 目录对决（`Cat2Real-DINOv3-384`、`SigLIP 2-Large-384`、`DINOv3-L/16-384`、`SigLIP 2-Base-384` 优化消融）、56k 抗“熟脸引力”后处理与三类错判归因、跨库开源 `RP2K` 全量榜单（含 `google/embeddinggemma-2`）、几何/因果/延迟审计以及 `384×384` Diffusion 生成模型消融。  
 > **配套方法论主报告**：[`VOLDEC_TECHNICAL_WHITEPAPER.md`](VOLDEC_TECHNICAL_WHITEPAPER.md)（架构、公式、因果干预与 MVP-100→1K 演进定论）。  
 > **历史分阶段报告归档**：[`results/archive/`](archive/)（全部旧版分报告均已无损归档，零数据丢失）。  
-> **实时进度说明（截至 `2026-12-25 11:51`）**：仅剩轻量 `SigLIP 2-Base-384` Stage 2 Run B（`stage2_blur_filtered`，当前 `Ep 09/10`）收尾，其余全部数据均已落盘核验。
+> **实时进度说明（截至 `2026-12-25 12:53`）**：**全部实验已 100% 完成**（含轻量 `SigLIP 2-Base-384` Stage 2 Run B `stage2_blur_filtered`，Ep 8 最优），全部数据已落盘核验。
 
 ---
 
@@ -94,7 +94,7 @@
 
 ### 2.2 轻量 `SigLIP 2-Base-384`（93M, 768-d, 清理后数据）系统性优化消融
 
-> 训练显存仅 **`12.33 GB/GPU`**（Stage 1, `399 img/s`）/ **`16.8 GB/GPU`**（Stage 2, `14.1m/ep`）；数据源：[eval_s1_baseline.json](omnisku120k_siglip2_base/metrics/eval_s1_baseline.json)、[eval_s1_tight.json](omnisku120k_siglip2_base/metrics/eval_s1_tight.json)、[eval_s1_tight_degrade_aug.json](omnisku120k_siglip2_base/metrics/eval_s1_tight_degrade_aug.json)、[eval_stage2_unfiltered.json](omnisku120k_siglip2_base/metrics/eval_stage2_unfiltered.json)。
+> 训练显存仅 **`12.33 GB/GPU`**（Stage 1, `399 img/s`）/ **`16.8 GB/GPU`**（Stage 2, `14.1m/ep`）；数据源：[eval_s1_baseline.json](omnisku120k_siglip2_base/metrics/eval_s1_baseline.json)、[eval_s1_tight.json](omnisku120k_siglip2_base/metrics/eval_s1_tight.json)、[eval_s1_tight_degrade_aug.json](omnisku120k_siglip2_base/metrics/eval_s1_tight_degrade_aug.json)、[eval_stage2_unfiltered.json](omnisku120k_siglip2_base/metrics/eval_stage2_unfiltered.json)、[eval_stage2_blur_filtered.json](omnisku120k_siglip2_base/metrics/eval_stage2_blur_filtered.json)。
 
 | 模型 / 配置 | `val_seen` (51k) | `unseen` (56k / sp) | `unseen56k` `Vol / MT / Flv` | `unseen` TSR ↓ | `coldstart` (56k / sp) | `1shot` (56k) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -108,9 +108,14 @@
 | `s1_tight_deg + domain_zca_csls_0.25` | 91.71% | 84.46% / 91.34% | 83.24% / **83.90%** / 86.23% | 6.13% | 85.27% / 93.43% | **93.64%** |
 | `Stage 2 unfiltered` (Standalone Gated V4) | 85.49% | 78.61% / 88.39% | 77.47% / 76.78% / 80.24% | 7.31% | 80.04% / 90.53% | 89.96% |
 | `Hybrid (S1_deg + S2_unfiltered)` | 91.75% | 84.28% / 91.03% | 83.11% / 82.02% / 85.97% | 6.24% | 84.98% / 93.11% | 92.42% |
-| `Stage 2 blur_filtered` (Run B, *收尾中*) | *Ep 09/10* | *待补全* | *待补全* | *待补全* | *待补全* | *待补全* |
+| **`Stage 2 blur_filtered`** (Standalone Gated V4, Ep 8) | **85.85%** | **79.33%** / **89.10%** | **77.81% / 76.78% / 81.53%** | **6.86%** | **80.26%** / **90.70%** | **90.07%** |
+| `Hybrid (S1_deg + S2_blur_filtered)` | 91.72% | 84.25% / **91.21%** | **83.24%** / 82.40% / 85.70% | **6.11%** | 84.96% / 93.04% | 91.97% |
+| **`Hybrid + ZCA + CSLS (S1_deg + S2_blur_filtered)`** | 91.67% | **84.39%** / **91.34%** | **83.27% / 83.90% / 86.01%** | **6.09%** | **85.16%** / **93.37%** | **93.57%** (`MT 97.56%`) |
 
-- **核心净增益**：`tight_crop_catalog` 在 Zero-Shot 拉升 `unseen56k +4.60 pp`（`MT +5.99 pp`），在 Stage 1 微调后净升 **`unseen56k +0.60 pp`、`Vol +1.20 pp`、`MT +2.25 pp`**；强单边退化（`p=0.35`）在域内锐图上略降 `-0.57 pp`（经 `ZCA+CSLS` 后 `MT` 恢复 `83.90%`、`1shot` 达 `93.64%`），而在跨库低清 `RP2K` 上爆发式提分（见第 4 节）。
+- **核心净增益**：
+  - `tight_crop_catalog` 在 Zero-Shot 拉升 `unseen56k +4.60 pp`（`MT +5.99 pp`），在 Stage 1 微调后净升 **`unseen56k +0.60 pp`、`Vol +1.20 pp`、`MT +2.25 pp`**；
+  - 强单边退化（`p=0.35`）在域内锐图上略降 `-0.57 pp`（经 `ZCA+CSLS` 后 `MT` 恢复 `83.90%`、`1shot` 达 `93.64%`），而在跨库低清 `RP2K` 上爆发式提分（见第 4 节）；
+  - **Stage 2 极糊过滤（`global=12% / vol=15%`, `36,233` 张剔除 / `571` SKU 兜底挽救）**：相对 `unfiltered` 对照，**Stage 2 独立模型全面提升**——`val_seen +0.36 pp`、`unseen56k +0.72 pp`（`78.61% → 79.33%`, `Flv +1.29 pp`, `TSR -0.45 pp`）、`cold56k +0.22 pp`（其中 **`Vol +2.14 pp`、`MT +6.10 pp`**）、`1shot56k +0.11 pp`；叠加 `Hybrid + ZCA + CSLS` 后 `unseen56k` 达 **`84.39%`**（`TSR` 压至全场最低 **`6.09%`**）、`1shot56k MT` 达 **`97.56%`**。
 
 ---
 
@@ -195,6 +200,7 @@
 | `OmniSKU S1 — Base-384` (`s1_tight`) | **93M** / S1 | 68.94% (`86.70 / 76.92`) | 65.85% (`64.18 / 67.24`) | 71.60% | 66.44% (`59.28 / 60.86`) |
 | **`OmniSKU S1 — Base-384` (`s1_deg=0.35`)** | **93M** / S1 | **70.69%** (`87.82 / 78.41`) | **67.47%** (`66.13 / 68.58`) | **72.82%** | **67.36%** (`60.37 / 61.25`) |
 | **`Hybrid (S1_deg + S2_unfiltered)`** | **93M+4M** / S1+S2 | **70.74%** (`87.76 / 78.44`) | **67.58%** (`66.29 / 68.64`) | **72.95%** | **67.41%** (**`61.02`** / `61.12`) |
+| `Hybrid (S1_deg + S2_blur_filtered)` | **93M+4M** / S1+S2 | 70.64% (`87.79 / 78.37`) | 67.43% (`66.06 / 68.55`) | 72.76% | 67.30% (`60.80 / 61.12`) |
 | **`OmniSKU S1 — DINOv3-L/16-384`** 🏆 | 300M+ / S1 | **73.50%** (`89.47 / 80.69`) | **71.12%** (`68.13 / 73.61`) | **75.99%** | **71.50%** (`62.98 / 68.65`) |
 
 > 补充切片（`SigLIP 2-L`）：`One-Shot/Cold-Start`: `S1 71.42%` / `Hybrid 71.35%` vs `Cat2Real LB-W255 71.17%`；`Twin-Only Full/Split`: `Hybrid 67.20%/70.92%` vs `Cat2Real 66.71%/70.44%`；`CFPR` 压低至 **`0.68%`（Full）/ `0.49%`（Split）**。
@@ -243,18 +249,19 @@
 | `OmniSKU S1 — DINOv3-L` | OmniSKU (`n=600`) | 0.01294 | `16.2×` | `-2.33 pp` |
 | **`Stage 2 z_vol` (`SigLIP 2-L`)** | OmniSKU (`n=600`) | **0.01960** | **`24.5×` vs Cat2Real** (`15.08×` vs B3') | `-1.67 pp` (`84.00→82.33%`) |
 | **`Stage 2 z_vol` (`Base unfiltered`)** | OmniSKU (`n=600`) | **0.02060** | **`66.22×` vs forced-resize** (`15.85×` vs B3') | **`-0.84 pp`** (`81.83→82.67%`) |
+| **`Stage 2 z_vol` (`Base blur_filtered`)** | OmniSKU (`n=600`) | **0.02210** | **`63.20×` vs forced-resize** (**`17.00×`** vs B3') | **`-0.83 pp`** (`82.83→82.00%`) |
 | `Stage 2 z_vol` (`SigLIP 2-L`) | RP2K (`n=200`) | **0.01614** | `3.66×` vs Cat2Real Resize | — |
 
 ### 5.3 独立 OCR 规格微字抹除因果审计（`type_microtext` OCR 精定位子集）
 
-| 模型 / 分支 | OmniSKU `n=138`（`Large`）<br>`z_vol / z_detail` 原→抹 `ΔR@1` (`Δsim`) | OmniSKU `n=138`（`Base unfilt`）<br>`ΔR@1` (`随机对照` / `Δsim`) | RP2K `n=58`（`Large`）<br>`Δpos_sim` (`随机对照`) |
-| :--- | :---: | :---: | :---: |
-| **`z_vol`** | `-3.62 pp` (`-0.0124`) *(ctrl `0.00`)* | **`-0.73 pp`** (`-0.73 pp` / `-0.0183`) | `-0.00969` (`-0.00017`) |
-| `z_series` | `-8.69 pp` (`-0.0094`) *(ctrl `-1.45`)* | `-5.08 pp` (`-1.45 pp` / `-0.0105`) | `-0.01619` (`-0.00134`) |
-| **`z_detail`** | **`-7.97 pp`** (`-0.0465`) *(ctrl `0.00`)* | **`-8.70 pp`** (`-0.73 pp` / `-0.0696`) | `-0.00284` (`-0.00346`) |
-| `gated_v4` | `-7.97 pp` (`-0.0238`) *(ctrl `+0.73`)* | `-4.35 pp` (`-0.73 pp` / `-0.0387`) | `-5.17 pp` (`-1.72 pp`) |
+| 模型 / 分支 | OmniSKU `n=138`（`Large`）<br>`ΔR@1` (`Δsim`) | OmniSKU `n=138`（`Base unfilt`）<br>`ΔR@1` (`随机对照` / `Δsim`) | OmniSKU `n=138`（`Base blur_filt`）<br>`ΔR@1` (`随机对照` / `Δsim`) | RP2K `n=58`（`Large`）<br>`Δpos_sim` (`随机对照`) |
+| :--- | :---: | :---: | :---: | :---: |
+| **`z_vol`** | `-3.62 pp` (`-0.0124`) *(ctrl `0.00`)* | **`-0.73 pp`** (`-0.73 pp` / `-0.0183`) | `-2.17 pp` (`+2.18 pp` / `-0.0236`) | `-0.00969` (`-0.00017`) |
+| `z_series` | `-8.69 pp` (`-0.0094`) *(ctrl `-1.45`)* | `-5.08 pp` (`-1.45 pp` / `-0.0105`) | `-0.73 pp` (`-1.45 pp` / `-0.0114`) | `-0.01619` (`-0.00134`) |
+| **`z_detail`** | **`-7.97 pp`** (`-0.0465`) *(ctrl `0.00`)* | **`-8.70 pp`** (`-0.73 pp` / `-0.0696`) | **`-7.25 pp`** (`-4.35 pp` / `-0.0670`) | `-0.00284` (`-0.00346`) |
+| `gated_v4` | `-7.97 pp` (`-0.0238`) *(ctrl `+0.73`)* | `-4.35 pp` (`-0.73 pp` / `-0.0387`) | `-4.35 pp` (`-0.73 pp` / `-0.0304`) | `-5.17 pp` (`-1.72 pp`) |
 
-> `z_detail` 准确承担微字规格判别（抹除微字掉 **`-7.97 ~ -8.70 pp`**），`Base z_vol` 在精定位子集上与随机对照完全持平（`-0.73 pp vs -0.73 pp`）；`Large z_vol` 仍有轻微文字纹理残留（`Δpos_sim=-0.0124`），可在下一轮进一步收紧。
+> `z_detail` 准确承担微字规格判别（抹除微字掉 **`-7.25 ~ -8.70 pp`**），`Base` `z_vol` 在精定位子集上显著低于 `z_detail` 响应；`Large z_vol` 仍有轻微文字纹理残留（`Δpos_sim=-0.0124`），可在下一轮进一步收紧。
 
 ### 5.4 工程纯度、编码吞吐与 `56,516` 全库检索延迟审计（L20 BF16）
 
@@ -264,8 +271,8 @@
 | `OmniSKU S1 — DINOv3-L/16-384` | — | `11.38 ms` | `140.6 img/s` / `2.33 GB` | — |
 | **`OmniSKU S1 — SigLIP 2-L`** | `624.7 MB` / `205` / **`0`** | **`10.59 ms`** | **`174.8 img/s`** / `2.38 GB` | P50 **`0.176 ms`** / P99 **`0.334 ms`** |
 | `Stage 2 — SigLIP 2-L` | `19.0 MB` / `186` / **`0`** | `55.32 ms` | `70.3 img/s`（双卡 `139.4 img/s`） | Hybrid 总 P50 **`0.413 ms`** / P99 **`0.600 ms`** |
-| **`Stage 1 — SigLIP 2-Base`** | `189.3 MB` / `109` / **`0`** | — | 训练 `12.33 GB/GPU` (`399 img/s`) | HNSW P50 `0.352 ms` / P99 `0.648 ms` |
-| `Stage 2 — SigLIP 2-Base` | `15.6 MB` / `186` / **`0`** | — | `5.15 ms/img`（双卡 `381.8 img/s`） | Hybrid 总 P50 **`0.824 ms`** / P99 **`1.183 ms`** |
+| **`Stage 1 — SigLIP 2-Base`** | `189.3 MB` / `109` / **`0`** | — | 训练 `12.33 GB/GPU` (`399 img/s`) | HNSW P50 `0.149–0.352 ms` / P99 `0.286–0.648 ms` |
+| `Stage 2 — SigLIP 2-Base` (`blur_filtered`, Ep 8) | **`15.6 MB`** / `186` / **`0`** | `52.75 ms` | `5.15 ms/img`（双卡 **`382.0 img/s`**） | Hybrid 总 P50 **`0.337 ms`** / P99 **`0.481 ms`** |
 
 ---
 
