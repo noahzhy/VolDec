@@ -6,9 +6,9 @@
 ## 1. 可视化对比诊断
 
 - **24-SKU 跨切片对比（Easy / Vol-AR / Vol-MicroText / Flavor，含 `test_coldstart` 与 `test_unseen_clusters`）**：
-  ![24-SKU 对比网格](omnisku120k/diffusion/figures/omnisku120k_diff_grid.png)
+  ![24-SKU 对比网格](../../omnisku120k/diffusion/figures/omnisku120k_diff_grid.png)
 - **8-SKU 固定成像条件 + 不同扩散随机种子多样性 & 残差放大（`|Diff-Sim|×4`）**：
-  ![种子多样性网格](omnisku120k/diffusion/figures/omnisku120k_diff_seed_diversity.png)
+  ![种子多样性网格](../../omnisku120k/diffusion/figures/omnisku120k_diff_seed_diversity.png)
 
 ## 2. 域间隙闭合（与真实产线/货架图配对余弦相似度，`n=600`）
 

@@ -85,7 +85,7 @@
 
 > `cflite_cov10` 将 `1-Shot` `Stage-1` 从 `70.48%` 大幅拉回 **`84.08%`（`+13.60 pp`）**，`Gated` 回升 **`+2.77 pp`**（`80.23% → 83.00%`），`z_vol` 单分支提升 **`+3.33 pp`**（`52.16% → 55.49%`），`Easy` 创下 **`98.83%`** 新高；但相比共享 `last-6 LoRA r=16` 的 `s2l_v4_frp`（`85.67%`），三路独立 `r=8` 适配器在仅 400 张实拍的 1-Shot 条件下 `z_vol`（`55.49%` vs `64.82%`）仍存在明显欠拟合差距。
 
-![CF-Lite 三大场景核心指标对比](1k/figures/cflite_comparison.png)
+![CF-Lite 三大场景核心指标对比](../../1k/figures/cflite_comparison.png)
 
 ---
 
@@ -112,7 +112,7 @@
 > - `base800_cs200` 的 `12%` 透视倾斜跌落创全场最低（`cov=1.5` 仅 **`-0.17 pp`**、`cov=1.0` 仅 **`-0.66 pp`**）；
 > - 副作用说明：因取消 `λ_cf_ser=0.0`，`z_series` 的 `-20%` 拉伸自相似跌落回到与 `s2l_v4_frp` 相同的量级（`0.0054–0.0098`），不再具备 `CF-Full` 的 `0.0013` 超强刚性，但仍远小于 `0.01`。
 
-![CF-Lite 几何与透视压测](1k/figures/cflite_geometry.png)
+![CF-Lite 几何与透视压测](../../1k/figures/cflite_geometry.png)
 
 ---
 
@@ -135,7 +135,7 @@
 > 2. **放开 `λ_cf_ser=0.0` 的真实代价与收益并存**：`z_series` 抹除微字后的掉点从 `CF-Full` 的 `-1.22 ~ -2.44 pp` 放大至 `-13.41 ~ -18.90 pp`——说明**`z_series` 重新利用了包装容量数字来增强 Stage-1 召回**（这正是 `Stage-1` 瞬间回血 `+9.6 ~ +13.6 pp`、`Unseen-40` 冲上 `75.62%` 的直接原因）。
 > 3. **`z_detail` 的因果灵敏度在 `cov=1.5` 下部分恢复**：`cflite_cov15` 的 `z_detail` 抹除掉点为 `-4.88 pp`（`unseen1k`）和 `-4.27 pp`（`base800_cs200`），均显著大于对应等面积随机对照（`-1.83 pp` / `-3.05 pp`），而 `Gated` 整体掉点也收敛在 `-3.66 ~ -5.48 pp`（远优于 `s2l_v4_frp` 的 `-19.51 pp`）。
 
-![CF-Lite 独立因果抹除复检](1k/figures/cflite_masking_check.png)
+![CF-Lite 独立因果抹除复检](../../1k/figures/cflite_masking_check.png)
 
 ---
 

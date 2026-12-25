@@ -56,7 +56,7 @@ $$\mathcal{L}_{\text{total}} = \mathcal{L}_{\text{series}} + \mathcal{L}_{\text{
 2. **仅加全局 `SigLIP 2`（无 JEPA）**虽然略微抬高 Flavor（`95.92% → 96.01%`），却导致 **`MicroText` 骤降 `-5.13 pp`（`86.22% → 81.09%`）**！原因在于：纯全局图文对齐会把梯度拉向宏观语义（口味/颜色），缺乏局部注意力引导。
 3. **叠加隐空间 `JEPA`（`V4 Full`）**彻底逆转并放大收益：**`MicroText` 暴涨 `+7.05 pp`（`81.09% → 88.14%`）**，**`Volume` 跃升 `+1.84 pp`（`87.65% → 89.49%`）**，**Volume TSR 降至全场最低 `8.10%`**，**Overall TSR 降至全场最低 `2.66%`**！
 
-![VolDec-V4 Seen-1K 演进与消融对比](1k/figures/v4_main_and_ablation.png)
+![VolDec-V4 Seen-1K 演进与消融对比](../../1k/figures/v4_main_and_ablation.png)
 
 ### 内部三分支拆解（V4 消融组）
 
@@ -100,7 +100,7 @@ $$\mathcal{L}_{\text{total}} = \mathcal{L}_{\text{series}} + \mathcal{L}_{\text{
 - `unseen1k_voldec_v4_full` 创下 Unseen-40 **三项全场第一**：**`MicroText = 70.89%`（较零样本 Resize `+10.13 pp`）**、**`Volume TwinOnly = 71.25%`**、**`Volume TSR = 24.95%`（最低）**；同时其 Stage-1 `z_series 768-d` 达 **`71.39%`**（高于 `V3` `69.92%`）。
 - Overall（`74.70%`）与 Flavor（`84.46%`）低于 `V3`（`76.45% / 87.45%`），部分源于无 dev 切分时使用了固定门控权重 `w1=0.45, w2=0.55`（而 Seen-1K 最优为 `w1=0.15, w2=0.85`），高权重 `z_vol` 在未见 Flavor 簇上引入了噪声。
 
-![VolDec-V4 1-Shot-1K 与 Unseen-40-Cluster-1K 压力测试](1k/figures/v4_stress_tests.png)
+![VolDec-V4 1-Shot-1K 与 Unseen-40-Cluster-1K 压力测试](../../1k/figures/v4_stress_tests.png)
 
 ### 4.3 `±20%` 反事实非等比拉伸 & 4.4 `0% → 12%` 俯拍透视倾斜诊断（600 张 Volume 实拍）
 
@@ -113,13 +113,13 @@ $$\mathcal{L}_{\text{total}} = \mathcal{L}_{\text{series}} + \mathcal{L}_{\text{
 
 > **几何突破**：唯有 `VolDec-V4` 同时实现了 **(1) `-20%` 敏感度达 `B3'` 的 `11.31×`（超额完成 `≥10×` 目标）**、**(2) `+20%` 拉伸同样下跌形成 `0%` 真实比例单峰**（其余三者均反升），以及 **(3) `0%→12%` 透视倾斜相似度跌落全场最低 `0.0107`**！
 
-![VolDec-V4 几何诊断：±20% 拉伸敏感度与 0%→12% 俯拍透视倾斜](1k/figures/v4_geometry_diagnostics.png)
+![VolDec-V4 几何诊断：±20% 拉伸敏感度与 0%→12% 俯拍透视倾斜](../../1k/figures/v4_geometry_diagnostics.png)
 
 ---
 
 ## 五、Milvus Schema、零文本审计与两阶段 HNSW 延迟实测
 
-**推理 Checkpoint 审计**（[`latency_hnsw_v4_1k.json`](1k/metrics/v4/latency_hnsw_v4_1k.json)）：
+**推理 Checkpoint 审计**（[`latency_hnsw_v4_1k.json`](../../1k/metrics/v4/latency_hnsw_v4_1k.json)）：
 - 文件：`results/1k/checkpoints/voldec_v4_full/best.pt`（**`16.92 MB`**，`4,428,024` 可训练参数）
 - **`siglip2_keys = 0`**, **`jepa_keys = 0`**, **`zero_text_latency_verified = true`**
 

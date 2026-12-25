@@ -12,10 +12,10 @@
 
 | # | 审阅意见 | 本轮落地与关键结果 |
 |---|---|---|
-| 1 | **「继续跑」**（补齐中断的 `1-Shot-1K` 与 `Unseen-40-Cluster-1K`） | **已 100% 补齐**。在 `1-Shot-1K`（`8,559` 查询）上，`VolDec-v3 (Homog)` 以 **Overall `91.54%` / Volume `79.68%`** 全面胜出 `B3'`（`90.27% / 76.49%`, `+3.19 pp`）与 `B3`（`87.71% / 74.74%`, `+4.94 pp`）；在 `Unseen-40-Cluster-1K`（`1,087` 查询）上，`VolDec-v3 (Homog)` 拿下微调组最佳 **Overall `76.45% / R@5 98.62%`、`MicroText 69.62%`、`Flavor 87.45%`**，`VolDec-v3 + Diff1K` 拿下全场最佳 **Volume `66.37%`**（超越零样本 Cat2Real `64.92% / 65.10%`）。详见第五、六节与 [`stress_tests_1k.png`](1k/figures/stress_tests_1k.png)。 |
+| 1 | **「继续跑」**（补齐中断的 `1-Shot-1K` 与 `Unseen-40-Cluster-1K`） | **已 100% 补齐**。在 `1-Shot-1K`（`8,559` 查询）上，`VolDec-v3 (Homog)` 以 **Overall `91.54%` / Volume `79.68%`** 全面胜出 `B3'`（`90.27% / 76.49%`, `+3.19 pp`）与 `B3`（`87.71% / 74.74%`, `+4.94 pp`）；在 `Unseen-40-Cluster-1K`（`1,087` 查询）上，`VolDec-v3 (Homog)` 拿下微调组最佳 **Overall `76.45% / R@5 98.62%`、`MicroText 69.62%`、`Flavor 87.45%`**，`VolDec-v3 + Diff1K` 拿下全场最佳 **Volume `66.37%`**（超越零样本 Cat2Real `64.92% / 65.10%`）。详见第五、六节与 [`stress_tests_1k.png`](../../1k/figures/stress_tests_1k.png)。 |
 | 2 | **「Diffusion 也应该在 1,000 个 SKU 上面做微调」** | **已完成全量 1,000-SKU 微调**。从旧版 200 SKU（`1,600` 对）扩展为 **1,000 SKU 分层切分（800 train / 200 dev，共 `8,000` 对）**；`refiner.pt` 验证损失大幅下降：**adapter dev `0.4788 → 0.4637`**（旧 `0.4706`），**decoder dev `0.7585 → 0.7013`**（旧 `0.7593`，下降 **`-0.058`**），并生成 **6,000 张**增强图（`data/mvp1000/diffusion_ft_v2/`）。详见第四节。 |
-| 3 | **「配对 Crops 朝向/角度/色彩变化太少，且有白盒穿透」** | **已升级 `compose_on_shelf_v2` + Canny 边缘阻挡抠图**。加入 `±8°` 旋转、`±6%` 透视倾斜、`0.66~0.92` 缩放构图、货架唇边遮挡（`p=0.25`）、方向光照与斜向荧光灯条反光（`p=0.55`）、差异化色温扰动及轻微模糊/噪点；同时在洪水填充前引入 Canny 边缘闭环阻挡，**彻底修复 `LUMIN` 等白底纸盒背景穿透问题**。视觉效果见 [`diffusion_1k_v2_grid.png`](1k/figures/diffusion_1k_v2_grid.png)。 |
-| 4 | **「`±20%` 假设不够强，引入受控 Homography Jitter 改进 `z_vol`」** | **已落地 VolDec-v3**。在 [`transforms.py`](../voldec/data/transforms.py) 新增 `apply_controlled_homography_jitter()` 与确定性 `apply_perspective_tilt()`，在 [`voldec_v2.py`](../voldec/models/voldec_v2.py) 暴露 `geo_res_scale=0.25`（v2 默认 `0.65`），并在 [`train_voldec_1k.py`](../scripts/train_voldec_1k.py) 加入 `--vol-homog-jitter`。实测 **`0% → 12%` 俯拍透视倾斜**下，Volume `z_vol` R@1 跌落从 `B3'` 的 **`-4.17 pp`** 与 `VolDec-v2` 的 **`-5.50 pp`** 骤降至 **`-1.50 pp`**（**分别减少 64% / 73% 退化**），正样本余弦相似度跌落从 `-0.0282 / -0.0246` 降至 **`-0.0166`**（**减少 41% / 33%**）。详见第七节与 [`geometry_diagnostics_v3_1k.png`](1k/figures/geometry_diagnostics_v3_1k.png)。 |
+| 3 | **「配对 Crops 朝向/角度/色彩变化太少，且有白盒穿透」** | **已升级 `compose_on_shelf_v2` + Canny 边缘阻挡抠图**。加入 `±8°` 旋转、`±6%` 透视倾斜、`0.66~0.92` 缩放构图、货架唇边遮挡（`p=0.25`）、方向光照与斜向荧光灯条反光（`p=0.55`）、差异化色温扰动及轻微模糊/噪点；同时在洪水填充前引入 Canny 边缘闭环阻挡，**彻底修复 `LUMIN` 等白底纸盒背景穿透问题**。视觉效果见 [`diffusion_1k_v2_grid.png`](../../1k/figures/diffusion_1k_v2_grid.png)。 |
+| 4 | **「`±20%` 假设不够强，引入受控 Homography Jitter 改进 `z_vol`」** | **已落地 VolDec-v3**。在 [`transforms.py`](../voldec/data/transforms.py) 新增 `apply_controlled_homography_jitter()` 与确定性 `apply_perspective_tilt()`，在 [`voldec_v2.py`](../voldec/models/voldec_v2.py) 暴露 `geo_res_scale=0.25`（v2 默认 `0.65`），并在 [`train_voldec_1k.py`](../scripts/train_voldec_1k.py) 加入 `--vol-homog-jitter`。实测 **`0% → 12%` 俯拍透视倾斜**下，Volume `z_vol` R@1 跌落从 `B3'` 的 **`-4.17 pp`** 与 `VolDec-v2` 的 **`-5.50 pp`** 骤降至 **`-1.50 pp`**（**分别减少 64% / 73% 退化**），正样本余弦相似度跌落从 `-0.0282 / -0.0246` 降至 **`-0.0166`**（**减少 41% / 33%**）。详见第七节与 [`geometry_diagnostics_v3_1k.png`](../../1k/figures/geometry_diagnostics_v3_1k.png)。 |
 
 ---
 
@@ -70,7 +70,7 @@
 
 > 注：灰度/强色偏丢弃（`voldec_1k_no_diff`）已在 1K 规模确认损伤真实货架特征（`92.10%` vs 无丢弃 `94.56%`），已在 v3 中正式移除。
 
-![1000-SKU 孪生断崖与 TSR 对比](1k/figures/twin_cliff_1k.png)
+![1000-SKU 孪生断崖与 TSR 对比](../../1k/figures/twin_cliff_1k.png)
 
 ### 内部三分支拆解（预算匹配 `16ep × 100b`）
 
@@ -95,11 +95,11 @@
 | 合成管线 | 固定正视图 + 简单洪水填充 | **`compose_on_shelf_v2`（旋转/透视/遮挡/斜向反光/色温）+ Canny 边缘阻挡** |
 | 生成增强图量 | `4,000` 张（强度 Easy/Vol `0.80`, Flav `0.55`） | **`6,000` 张（6/SKU；强度 Easy/Vol `0.85`, Flav `0.60`）** |
 
-视觉复查 [`diffusion_1k_v2_grid.png`](1k/figures/diffusion_1k_v2_grid.png) 显示：`#0 ~ #3` 四个生成视角在**俯仰角、旋转倾角、画面占比、方向光照、灯条高光、色温与货架背景**上形成显著差异；`Cascade` 包装数字（`40 / 34 / 45`）清晰忠实；`LUMIN` 等白底纸盒的洪水填充穿透问题已彻底消除。
+视觉复查 [`diffusion_1k_v2_grid.png`](../../1k/figures/diffusion_1k_v2_grid.png) 显示：`#0 ~ #3` 四个生成视角在**俯仰角、旋转倾角、画面占比、方向光照、灯条高光、色温与货架背景**上形成显著差异；`Cascade` 包装数字（`40 / 34 / 45`）清晰忠实；`LUMIN` 等白底纸盒的洪水填充穿透问题已彻底消除。
 
-![Full-1K Diffusion-v2 多样性增强拼图](1k/figures/diffusion_1k_v2_grid.png)
+![Full-1K Diffusion-v2 多样性增强拼图](../../1k/figures/diffusion_1k_v2_grid.png)
 
-> 注：旧版拼图仍保留于 [`diffusion_1k_grid.png`](1k/figures/diffusion_1k_grid.png) 供前后对照。
+> 注：旧版拼图仍保留于 [`diffusion_1k_grid.png`](../../1k/figures/diffusion_1k_grid.png) 供前后对照。
 
 ---
 
@@ -137,7 +137,7 @@
 
 **诚实发现**：所有微调模型在**未见 Volume 簇**上均成功反超零样本基线（`65.82% ~ 66.37%` vs `64.92% / 65.10%`），但在**未见 Flavor 簇**上仍略低于零样本 Cat2Real（`85.39% ~ 87.45%` vs `90.26% ~ 90.64%`）。这说明当前 LoRA 微调在可见簇上的强色差/纹理判别略微损伤了通用 Flavor 语义，下一阶段可通过 **LoRA 权重衰减 / 零样本特征蒸馏回放** 进一步消除该缺口。
 
-![1-Shot-1K 与 Unseen-40-Cluster-1K 压力测试对比](1k/figures/stress_tests_1k.png)
+![1-Shot-1K 与 Unseen-40-Cluster-1K 压力测试对比](../../1k/figures/stress_tests_1k.png)
 
 ---
 
@@ -145,17 +145,17 @@
 
 | 防御 / 诊断项 | 1,000-SKU 实测结果 | 指标文件 |
 |---|---|---|
-| **RapidOCR 级联基线**（500 张分层 Volume 实拍） | 任意文本检出 `95.80%`，**精确规格命中率 `37.80%`**（`67.40%` 缺失/歧义；`Type-AR = 37.96%`, `MicroText = 36.76%`）；级联估计 `Volume R@1 = 78.46%`；耗时 `P50 = 293.38 ms / P99 = 611.49 ms`。 | [`ocr_cascade_1k.json`](1k/metrics/ocr_cascade_1k.json) |
-| **±20% 反事实拉伸**（600 张 Volume 实拍） | `-20%` 水平拉伸下 `z_vol` 正样本相似度跌落：`B3'` `-0.0013`（`0.8325 → 0.8312`，R@1 `-0.17 pp`）；`VolDec-v2` `-0.0095`（`0.8621 → 0.8526`，R@1 `-2.00 pp`）；**`VolDec-v3` `-0.0060`（`0.8768 → 0.8708`，R@1 `-0.50 pp`）**。 | [`geometry_diagnostics_v3_1k.json`](1k/metrics/geometry_diagnostics_v3_1k.json) |
-| **0% → 12% 俯拍透视倾斜**（600 张 Volume 实拍） | `z_vol` 相似度跌落 / Volume R@1 跌落：`B3'` `-0.0282` / **`-4.17 pp`**（`86.67% → 82.50%`）；`VolDec-v2` `-0.0246` / **`-5.50 pp`**（`86.00% → 80.50%`）；**`VolDec-v3 (Homog)` `-0.0166` / `-1.50 pp`（`85.33% → 83.83%`，R@1 退化减少 64% vs `B3'`、73% vs `v2`）**。 | [`geometry_diagnostics_v3_1k.json`](1k/metrics/geometry_diagnostics_v3_1k.json) |
-| **1,000-SKU 延迟压测** | Stage-1 Faiss：`P50 = 0.09 ms / P99 = 0.226 ms`；Stage-2 Top-30 **GPU FP16：`P50 = 2.311 ms / P99 = 2.358 ms`**；CPU FP32 未量化：`P50 = 51.819 ms / P99 = 83.871 ms`。 | [`latency_1k.json`](1k/metrics/latency_1k.json) |
+| **RapidOCR 级联基线**（500 张分层 Volume 实拍） | 任意文本检出 `95.80%`，**精确规格命中率 `37.80%`**（`67.40%` 缺失/歧义；`Type-AR = 37.96%`, `MicroText = 36.76%`）；级联估计 `Volume R@1 = 78.46%`；耗时 `P50 = 293.38 ms / P99 = 611.49 ms`。 | [`ocr_cascade_1k.json`](../../1k/metrics/ocr_cascade_1k.json) |
+| **±20% 反事实拉伸**（600 张 Volume 实拍） | `-20%` 水平拉伸下 `z_vol` 正样本相似度跌落：`B3'` `-0.0013`（`0.8325 → 0.8312`，R@1 `-0.17 pp`）；`VolDec-v2` `-0.0095`（`0.8621 → 0.8526`，R@1 `-2.00 pp`）；**`VolDec-v3` `-0.0060`（`0.8768 → 0.8708`，R@1 `-0.50 pp`）**。 | [`geometry_diagnostics_v3_1k.json`](../../1k/metrics/geometry_diagnostics_v3_1k.json) |
+| **0% → 12% 俯拍透视倾斜**（600 张 Volume 实拍） | `z_vol` 相似度跌落 / Volume R@1 跌落：`B3'` `-0.0282` / **`-4.17 pp`**（`86.67% → 82.50%`）；`VolDec-v2` `-0.0246` / **`-5.50 pp`**（`86.00% → 80.50%`）；**`VolDec-v3 (Homog)` `-0.0166` / `-1.50 pp`（`85.33% → 83.83%`，R@1 退化减少 64% vs `B3'`、73% vs `v2`）**。 | [`geometry_diagnostics_v3_1k.json`](../../1k/metrics/geometry_diagnostics_v3_1k.json) |
+| **1,000-SKU 延迟压测** | Stage-1 Faiss：`P50 = 0.09 ms / P99 = 0.226 ms`；Stage-2 Top-30 **GPU FP16：`P50 = 2.311 ms / P99 = 2.358 ms`**；CPU FP32 未量化：`P50 = 51.819 ms / P99 = 83.871 ms`。 | [`latency_1k.json`](../../1k/metrics/latency_1k.json) |
 | **Mutual k-NN 规模统计**（`k=3, sim>=0.45`） | 生成 `783` 条边，**孪生对召回率 `87.50%`（441/504）**，但**边精度 `49.68%`**（扩至 72k SKU 需与品牌/规格正则联合建簇）。 | `data/mvp1000/mutual_knn_mining_stats.json` |
 
-![VolDec-v3 几何诊断：反事实拉伸与俯拍透视倾斜鲁棒性](1k/figures/geometry_diagnostics_v3_1k.png)
+![VolDec-v3 几何诊断：反事实拉伸与俯拍透视倾斜鲁棒性](../../1k/figures/geometry_diagnostics_v3_1k.png)
 
 > 定性案例对照（`B3 Single` vs `VolDec-v3 + Diff1K`，含 6 个跨簇胜出案例与 2 个**不同簇**的诚实失败案例）：
 
-![1000-SKU 定性胜出与失败案例](1k/figures/qualitative_1k_cases.png)
+![1000-SKU 定性胜出与失败案例](../../1k/figures/qualitative_1k_cases.png)
 
 ---
 

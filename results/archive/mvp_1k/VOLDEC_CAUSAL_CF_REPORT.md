@@ -15,7 +15,7 @@
 | **`flavor_boxes`** | 冻结 `SigLIP 2-Large-384` 同孪生簇逐 Patch 余弦差异稀疏峰 | **`166/166` 孪生簇（`100.0%`）**，`500/500` 孪生 SKU，**`250/250` Flavor SKU（`100.0%`）** | **`0 ms`** |
 | **`union_boxes`** | `spec_boxes + flavor_boxes` 去重合并（IoU ≥ 0.7） | **`972/1,000` SKU** | **`0 ms`** |
 
-![离线目录图反事实掩码框质检拼图](1k/figures/causal_boxes_sanity.png)
+![离线目录图反事实掩码框质检拼图](../../1k/figures/causal_boxes_sanity.png)
 
 ### 1.2 硬隔离断言与权重标定（[test_causal_cf_smoke.py](file:///datadrive/haoyu/VolDec/scripts/test_causal_cf_smoke.py)）
 
@@ -77,7 +77,7 @@
 
 > **关键现象**：在全部 6 组反事实模型中，**Gated R@1 均大幅高于 Stage-1 `z_series`**（如 `cf_clip_blora_unseen1k`：`63.66% → 72.49%`、`+8.83 pp`；`cf_clip_blora_cs1_200`：`70.48% → 80.23%`、`+9.75 pp`），彻底扭转了此前“Stage-2 重排拉低 Stage-1”的倒挂；同时 **`CKA(sv)` 从 `0.55–0.65` 降至 `0.30–0.47`**、**`CKA(vd)` 从 `0.69–0.71` 降至 `0.54–0.60`**！
 
-![Phase E 三大场景对比](1k/figures/causal_cf_comparison.png)
+![Phase E 三大场景对比](../../1k/figures/causal_cf_comparison.png)
 
 ---
 
@@ -95,7 +95,7 @@
 | `s2l_v4_frp_base800_cs200`（无 CF） | `-1.22 pp` | `-0.0121` | `-7.92 pp` | `57.93% → -1.22 pp` | `-1.83` | `-1.22 pp` | `-3.20` / `-0.97` |
 | **`cf_clip_blora_base800_cs200`（Exp 2）** | **`-3.66 pp`** | **`-0.0016` (7.6×↓)** | **`-1.22 pp`** | `53.66% → -1.83 pp` | `-0.61` | `-1.22 pp` | **`-1.92`** / `-5.77` |
 
-![独立因果抹除复检（n=164 OCR 定位微字子集）](1k/figures/causal_cf_masking_check.png)
+![独立因果抹除复检（n=164 OCR 定位微字子集）](../../1k/figures/causal_cf_masking_check.png)
 
 > **因果复检坦诚解读**：
 > 1. **`z_vol` 与 `z_series` 偷看微字作弊泄漏被彻底封堵**：在 `Unseen-40` 与 100% 未见 33 个 MT SKU 的 `base800_cs200` 上，`z_vol` 正样本相似度跌落幅值 **`pos_sim` 骤降 `7.6×–60×` 至 `-0.0003 ~ -0.0023`**，`ΔR@1` 从 `-15.86 pp` 收敛至 **`+3.05 / -3.05 pp`**，`z_series` 掉点从 `-11.58 pp` 收敛至 **`-0.61 ~ -2.44 pp`**。
@@ -117,7 +117,7 @@
 | `cf_pure_cs1_200` | 50.83% | `0.0175` | `13.46×` | **`0.0028`** | `-5.00 pp` |
 | **`cf_clip_blora_cs1_200`** | 46.33% | `0.0198` | **`15.23×`** | **`0.0024` (4.0×稳!)** | **`-1.33 pp`** |
 
-![Phase E 几何与透视压测](1k/figures/causal_cf_geometry.png)
+![Phase E 几何与透视压测](../../1k/figures/causal_cf_geometry.png)
 
 ---
 

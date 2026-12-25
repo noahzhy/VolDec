@@ -73,7 +73,7 @@
 | **`frp_cs1_200`** | **85.44%** | **87.42%** | 98.25% | **74.58%** | **77.59%** | **68.91%** | 94.56% | 11.56% | **21.64%** | 91.09% |
 | `cmb_cs1_200` | 85.27% | 86.35% | **99.03%** | 73.58% | 76.06% | **68.91%** | 95.13% | 12.92% | 23.86% | **91.41%** |
 
-![Targeted Ablation 三大场景对比](1k/figures/targeted_ablation_comparison.png)
+![Targeted Ablation 三大场景对比](../../1k/figures/targeted_ablation_comparison.png)
 
 ---
 
@@ -108,7 +108,7 @@
 | **`frp_cs1_200`** | False | **66.83%** | `0.0150` | `11.54×` | `0.0096` | `-3.16 pp` |
 | `cmb_cs1_200` | True | 54.00% | `0.0317` | `24.38×` | `0.0100` | `+0.67 pp` |
 
-![Targeted Geometry 压测](1k/figures/targeted_geometry.png)
+![Targeted Geometry 压测](../../1k/figures/targeted_geometry.png)
 
 ---
 

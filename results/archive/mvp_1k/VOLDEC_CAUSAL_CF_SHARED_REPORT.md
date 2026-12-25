@@ -87,7 +87,7 @@
 
 > **`1-Shot` 验证了容量假设，但也暴露了 `dual_gran_siglip + causal_jepa + cf_vol` 在极少样本下的边界**：撤回共享 `r=16` 后，`z_vol(Vol)` 暴涨 **`+7.77 ~ +8.44 pp`**（`55.16% → 63.60%`）、`AR` 暴涨 **`+3.56 ~ +4.07 pp`**、`TSR` 降 **`-1.87 pp`**，但整体仍比 `s2l_v4_frp` 低 **`-1.76 pp`**（`83.91%` vs `85.67%`），主因是 `1-Shot` 仅 400 张图时，`DualGranularity` 差量短语文本与 `cf_vol` 反事实约束本身略微压缩了 `z_detail` 与 `Stage-1` 的拟合自由度。
 
-![CF-Shared 三大场景核心指标对比](1k/figures/cfshared_comparison.png)
+![CF-Shared 三大场景核心指标对比](../../1k/figures/cfshared_comparison.png)
 
 ---
 
@@ -109,7 +109,7 @@
 | **`cfshared_cov10_cs1_200`** | Shared `r=16` | 57.17% | `0.0125` | `9.62×` | **`0.0090`** | `-2.84 pp` |
 | **`cfshared_cov15_cs1_200`** | Shared `r=16` | 57.83% | `0.0126` | `9.69×` | **`0.0089`** | `-4.16 pp` |
 
-![CF-Shared 几何与透视压测](1k/figures/cfshared_geometry.png)
+![CF-Shared 几何与透视压测](../../1k/figures/cfshared_geometry.png)
 
 > 共享 `r=16` 把 `unseen1k` 的 `z_vol@0%` 拉回 **`72.67%`**（`+7.50 pp` vs `CF-Lite`），且 `base800_cs200` 的 `12%` 倾斜做到 **`-0.00 pp`**；但 **几何解耦纯度明显下降**——`unseen1k` 拉伸敏感度从 **`18.62×` 掉回 `13.00×`**，`12%` 倾斜跌落恶化至 **`-3.83 / -6.00 pp`**，`1-Shot` 拉伸跌破 `10×`（**`9.62× / 9.69×`**）。
 
@@ -129,7 +129,7 @@
 | `cfshared_cov10_base800_cs200` | Shared `r=16` | `+0.61 pp` | `-0.0041` | `-4.26 pp` | `56.71% → -1.22 pp` | `-2.44` | `-0.61 pp` | `-3.53` / `-3.21` |
 | `cfshared_cov15_base800_cs200` | Shared `r=16` | `+1.83 pp` | `-0.0048` | `-3.66 pp` | `57.93% → -0.61 pp` | `-4.88` | `+0.00 pp` | `-0.32` / `-1.60` |
 
-![CF-Shared 独立因果抹除复检](1k/figures/cfshared_masking_check.png)
+![CF-Shared 独立因果抹除复检](../../1k/figures/cfshared_masking_check.png)
 
 > **极具价值的因果证据**：
 > - **共享 LoRA 下，即使加了 `λ_cf_vol=1.5`，`z_detail` 与 `z_vol` 依然通过共享最后 6 层 LoRA 暗度陈仓**：在 `unseen1k` 上 `z_detail` 抹除微字后暴跌 **`-20.73 / -24.39 pp`**（对比随机对照 `-2.44 / -1.83 pp`，证实 `z_detail` 确实在读取数字），但与此同时 **`z_vol` 也跟着暴跌 `-6.10 / -8.54 pp`（`Δpos_sim = -0.0086 / -0.0094`，是 `CF-Lite` 的 `14×–15×`！）**；

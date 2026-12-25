@@ -13,7 +13,7 @@
 
 ## 一、零样本底座起点全景对比（含同构 `ViT-L/16` 公平对决）
 
-评测集：**Seen-1K**（`8,559` 实拍查询 vs `1,000` 白底商品图）、**Unseen-40-Cluster**（`1,087` 未见簇实拍查询：`553` Volume [`474` Type-AR + `79` MicroText] + `534` Flavor vs `1,000` 白底图）。所有指标来自 [results/1k/metrics/](1k/metrics/) 与 [results/1k/metrics/v4_siglip2/](1k/metrics/v4_siglip2/)。
+评测集：**Seen-1K**（`8,559` 实拍查询 vs `1,000` 白底商品图）、**Unseen-40-Cluster**（`1,087` 未见簇实拍查询：`553` Volume [`474` Type-AR + `79` MicroText] + `534` Flavor vs `1,000` 白底图）。所有指标来自 [results/1k/metrics/](../../1k/metrics/) 与 [results/1k/metrics/v4_siglip2/](../../1k/metrics/v4_siglip2/)。
 
 | 零样本模型（无 VolDec 微调） | Seen Overall R@1 | R@5 | Easy | Volume | Vol TSR ↓ | Type-AR | MicroText | Flavor | Unseen-40 Overall | Unseen Vol | Unseen MT | Unseen Flav |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -31,7 +31,7 @@
 
 *(注：原生 `DINOv3-L/16-384` 的 `Avg-Patch` 在 Resize / 白底255 下同样仅 34.74% / 29.30%，池化必须取 `CLS Token`。)*
 
-![零样本底座起点全景对比](1k/figures/s2_v4_zeroshot_starting_point.png)
+![零样本底座起点全景对比](../../1k/figures/s2_v4_zeroshot_starting_point.png)
 
 ### 关键发现（起跑线彻底算清楚了）
 1. **完全同构 `ViT-L/16 (384×384, 1024-d)` 公平对决：`SigLIP 2-Large-384` 碾压原生 `DINOv3-L/16-384`**：
@@ -60,7 +60,7 @@
 
 *(注：`s2l_v4_full` 各分支单路性能同样惊人：`z_series 1024-d` Overall `86.98%`、`z_vol 256-d` Overall `89.37%` / AR `87.83%`、`z_detail 64×128 MaxSim` Overall `92.64%` / Volume `86.21%` / MicroText `83.33%`!)*
 
-![同源 SigLIP 2-384 2×2 消融与 DINOv3 对比](1k/figures/s2_v4_ablation_and_backbone.png)
+![同源 SigLIP 2-384 2×2 消融与 DINOv3 对比](../../1k/figures/s2_v4_ablation_and_backbone.png)
 
 ### 核心结论
 1. **“同源对齐”是 `SigLIP 2` 文本分支生效的关键**：在异源 `DINOv3` 中外挂 `SigLIP 2` 会伤及 Volume/MicroText（`-1.19/-5.13 pp`）；但在同源 `SigLIP 2-Base-384` 中，无论 `arch_only → +text_only`（Overall `+0.31 pp`、Flavor `+0.92 pp`、MicroText `+0.96 pp`）还是 `jepa_only → full`（Overall `+0.16 pp`、Volume `+0.48 pp`、TSR 双降），文本辅助 Loss **全面正向提分**。
@@ -74,7 +74,7 @@
 
 ## 三、Homography Jitter 纯净控制变量与透视/拉伸诊断
 
-诊断数据来自 `600` 张 Volume 实拍查询（[geometry_diagnostics_s2_v4_1k.json](1k/metrics/v4_siglip2/geometry_diagnostics_s2_v4_1k.json)）。
+诊断数据来自 `600` 张 Volume 实拍查询（[geometry_diagnostics_s2_v4_1k.json](../../1k/metrics/v4_siglip2/geometry_diagnostics_s2_v4_1k.json)）。
 
 | 模型 | `homog` | Seen-1K Pure Overall / Vol / MT | `-20%` 拉伸 ΔSim | 敏感度倍率 vs B3' | `0%→12%` 倾斜 ΔSim 跌落 ↓ | `0%→12%` 倾斜 `z_vol` R@1 跌落 ↓ |
 |---|---:|---|---:|---:|---:|---:|
@@ -84,7 +84,7 @@
 | `s2_v4_full` (`Base`) | `0.12` | `93.42% / 85.46% / 76.92%` | `0.0205` | `15.8×` | **`0.0071`** | `2.33 pp` |
 | **`s2l_v4_full` (`Large`)** | **`0.12`** | **`94.80% / 89.05% / 81.73%`** | `0.0111` | `8.5×` | `0.0099` | **`1.33 pp` 🏆** |
 
-![Homography Jitter 纯净控制变量诊断](1k/figures/s2_v4_homog_diagnostics.png)
+![Homography Jitter 纯净控制变量诊断](../../1k/figures/s2_v4_homog_diagnostics.png)
 
 - **纯净因果实锤**：固定 `SigLIP 2-Base-384 + Text + JEPA`，仅开启 `homog=0.12` 就把 `12%` 俯拍透视倾斜的余弦跌落砍掉 **`-41.3%`**（`0.0121 → 0.0071`）、R@1 跌落砍掉 **`-26.5%`**（`3.17 → 2.33 pp`），同时保留了 `98.1%` 的 `-20%` 拉伸敏感度（`15.8× vs 16.1×`）。
 - **`SigLIP 2-Large-384` 视角鲁棒性全场最佳**：`0%→12%` 俯拍透视倾斜下 `z_vol` R@1 从 `86.33%` 仅降至 **`85.00%`**（**仅跌 `-1.33 pp`，较 `B3'` 退化减少 `-68.1%`**）。
@@ -108,7 +108,7 @@
 | **Unseen-40** | `unseen1k_s2l_v4_full` (`Large` + 文本, lr=1.5e-4) | 71.76% | 97.42% | — | 60.76% | 33.27% | 65.64% | 61.60% | 55.70% | 83.15% |
 | **Unseen-40** | `DINOv3 V5` *(有 Cat2Real)* | **76.08%** | 97.06% | — | **66.00%** | **22.97%** | **72.33%** | **67.72%** | 55.70% | **86.52%** |
 
-![1-Shot-1K 与 Unseen-40 压力测试对比](1k/figures/s2_v4_stress_tests.png)
+![1-Shot-1K 与 Unseen-40 压力测试对比](../../1k/figures/s2_v4_stress_tests.png)
 
 > **关键发现（过拟合预警）**：在 `Unseen-40` 上，`SigLIP 2-Large` 用与 `Base` 相同的 `lr_lora=1.5e-4` 训练 `10 ep` 后出现了明显的**未见簇微字遗忘**（`Unseen MicroText` 从零样本 **`70.89%`** 掉到 `55.70%`），而 `Base`（容量更小、正则更强）反而升至 `75.44%`。**大模型在未见簇场景下必须配合更低的 LoRA 学习率或隐空间正则/D-JEPA**（详见 [VOLDEC_DJEPA_REPORT.md](VOLDEC_DJEPA_REPORT.md)）。
 
@@ -126,6 +126,6 @@
 
 - 核心代码：[voldec_v4_siglip2.py](../voldec/models/voldec_v4_siglip2.py)、[siglip2_aux.py](../voldec/models/siglip2_aux.py)、[jepa_aux.py](../voldec/models/jepa_aux.py)、[train_voldec_v4.py](../scripts/train_voldec_v4.py)
 - 评测脚本：[eval_dinov3_384_vanilla_zeroshot.py](../scripts/eval_dinov3_384_vanilla_zeroshot.py)、[eval_siglip2_384_zeroshot.py](../scripts/eval_siglip2_384_zeroshot.py)、[eval_siglip2_backbone_suite.py](../scripts/eval_siglip2_backbone_suite.py)
-- 指标 JSON：[results/1k/metrics/v4_siglip2/](1k/metrics/v4_siglip2/)、[geometry_diagnostics_s2_v4_1k.json](1k/metrics/v4_siglip2/geometry_diagnostics_s2_v4_1k.json)
-- 对比图表：[s2_v4_zeroshot_starting_point.png](1k/figures/s2_v4_zeroshot_starting_point.png)、[s2_v4_ablation_and_backbone.png](1k/figures/s2_v4_ablation_and_backbone.png)、[s2_v4_homog_diagnostics.png](1k/figures/s2_v4_homog_diagnostics.png)、[s2_v4_stress_tests.png](1k/figures/s2_v4_stress_tests.png)
+- 指标 JSON：[results/1k/metrics/v4_siglip2/](../../1k/metrics/v4_siglip2/)、[geometry_diagnostics_s2_v4_1k.json](../../1k/metrics/v4_siglip2/geometry_diagnostics_s2_v4_1k.json)
+- 对比图表：[s2_v4_zeroshot_starting_point.png](../../1k/figures/s2_v4_zeroshot_starting_point.png)、[s2_v4_ablation_and_backbone.png](../../1k/figures/s2_v4_ablation_and_backbone.png)、[s2_v4_homog_diagnostics.png](../../1k/figures/s2_v4_homog_diagnostics.png)、[s2_v4_stress_tests.png](../../1k/figures/s2_v4_stress_tests.png)
 - 专项续篇：[VOLDEC_DJEPA_REPORT.md](VOLDEC_DJEPA_REPORT.md)

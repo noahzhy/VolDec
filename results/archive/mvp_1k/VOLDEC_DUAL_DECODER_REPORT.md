@@ -31,7 +31,7 @@
   | 旧 12-ep 归档版 (`lr=6e-5`) | 12 ep / 2,400 steps | `0.378440` (@ Ep 12) | 尚未收敛 |
   | **新 40-ep 延迟退火版 (`lr=1e-4`)** | **40 ep / 8,000 steps** | **`0.363296` (@ Ep 39)** | `0.36338 → 0.36336 → 0.36331 → 0.36330 → 0.36335`（连续 4 轮持平并在 Ep 40 微抬） |
 
-![原生 384 扩散教师收敛曲线与延迟退火策略](1k/figures/diffusion_384_convergence.png)
+![原生 384 扩散教师收敛曲线与延迟退火策略](../../1k/figures/diffusion_384_convergence.png)
 
 ### 2.1 原生 `384×384` `PrintDecoder` 校准与公平 `B-N384` 合成图（严格零 Unseen-40 泄漏）
 
@@ -39,7 +39,7 @@
 - `dev` loss 干净收敛：**`0.7042 → 0.6789` (@ Ep 11)**（优于旧版 192 的 `0.7013`），合并保存至 `refiner_384_with_decoder.pt`（原 `refiner_384.pt` 保持不变）。
 - 使用 [run_1k_diffusion.py](file:///datadrive/haoyu/VolDec/scripts/run_1k_diffusion.py)（`--diff-size 384 --out-size 384 --v2-compose`）原生无插值生成 **4,000 张 `384×384` JPG**（`data/mvp1000/diffusion_ft_384_v2/`，`181 MB`，耗时 `364.7s`；Volume/Easy 强度 `0.80`，Flavor `0.55`）。目视抽检可见反光高光与货架背景自然、Cascade `40/34/45 CT` 容量微字锐利、Cottonelle 香型色相完好、零伪影：
 
-![原生 384×384 合成图抽检拼图（diffusion_ft_384_v2）](1k/figures/diffusion_384_v2_grid.png)
+![原生 384×384 合成图抽检拼图（diffusion_ft_384_v2）](../../1k/figures/diffusion_384_v2_grid.png)
 
 ---
 
@@ -110,7 +110,7 @@
 
 **关键发现**：**`C-N384`（原生 40-epoch 教师 + 单步 D-JEPA + 0 合成 RGB）拿下全场单阶段最高分 `85.28%`**，比同分辨率 `B-N384`（`83.99%`）高出 **`+1.29 pp`**（MicroText 高 **`+3.80 pp`**），七项核心指标全面第一！
 
-![Group A / B / C / Dual-Decoder-384 四大场景横向对比](1k/figures/dual_decoder_comparison.png)
+![Group A / B / C / Dual-Decoder-384 四大场景横向对比](../../1k/figures/dual_decoder_comparison.png)
 
 ---
 
@@ -135,7 +135,7 @@
 | **1-Shot C-N384（原生 384）** | `0.0134` | `0.0061` | **`10.31×`** | `0.0091` | `0.0024` | **`0.0093`** | **`-3.00 pp`（较 A 减 56%）** |
 | 1-Shot Dual-384（0 RGB） | `0.0115` | `0.0073` | `8.85×` | `0.0095` | `0.0025` | `0.0140` | `-4.16 pp` |
 
-![±20% 非等比水平拉伸与 0%→12% 透视倾斜压测](1k/figures/dual_decoder_geometry.png)
+![±20% 非等比水平拉伸与 0%→12% 透视倾斜压测](../../1k/figures/dual_decoder_geometry.png)
 
 - **几何与外观解耦成立**：`Unseen C-N384` 与 `Unseen Dual-384` 的 `z_series` 在 `-20% / +20%` 形变下自相似波动均仅 `0.0040 / 0.0011`，几乎为水平直线。
 - **单步 vs 多步的几何权衡**：`Dual-384` 的 4 步 DDIM 将 `±20%` 长宽比敏感度推高到 **`15.15×`（0-Shot `18.69×`）**，但同时使特征对 `0%→12%` 透视倾斜更敏感（`-5.17 pp`）；相反，**`C-N384` 在敏感度（`12.08×` / `10.31×`）与透视鲁棒性（`-1.83 pp` / `-3.00 pp`）间达到了全场最优帕累托平衡**。

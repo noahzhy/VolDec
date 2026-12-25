@@ -48,7 +48,7 @@
   - 完全重名冗余：**765 组 / 1,580 个 SKU**
   - Excel 异常表数值型 SKU：**82 个** | `-OTHER` 占位：**1,766 个**
   - 去重后累计剔除：**4,103 个脏 SKU**
-- **选样与切分（`skus.csv`（本地产物，未入库） / [`data_sanity_grid.png`](figures/data_sanity_grid.png)）**：
+- **选样与切分（`skus.csv`（本地产物，未入库） / [`data_sanity_grid.png`](../../figures/data_sanity_grid.png)）**：
   - **50 Easy** + **25 Volume-Confused**（8 簇：CVS、Playtex、Dawn、Kleenex、Dove Men、HEB、Parent's Choice、Always My Baby；自动路由为 `22 type_ar / 3 type_microtext`）+ **25 Flavor-Confused**（8 簇：Lume、Garnier、Nioxin、Ever Spring、Crest、Thinx、HEB、CareOne）。
   - 下载有效图像：**6,023 / 6,046**（99.6%），最终 `train_crops = 3,986`、`val_crops = 1,818`（已清除 6 条同 SKU `ImgUrl` 场景重叠，**同 SKU 场景泄露 = 0**）。
 - **Mutual k-NN 自动孪生簇挖掘验证**（基于白底 `Cat2Real` 向量，`k=3, thresh=0.45`）：
@@ -82,11 +82,11 @@
 | `VolDec + FT-Diff (P1)` | `84.76%` (`C@5=100%`) | **`97.47%`** / **`100.00%`** / `91.67%` / `89.87%` | **`99.83%`** / **`100.00%`** / **`100.00%`** / **`99.73%`** | `0.360` |
 | `VolDec + P1 + P2 Distill` | `83.39%` (`C@5=100%`) | `97.63%` / **`100.00%`** / `68.33%` *(强几何偏置!)* / `94.13%` | `99.67%` / `100.00%` / `96.67%` / `99.73%` | `0.361` |
 
-> 可视化对照：[`twin_cliff_comparison.png`](figures/twin_cliff_comparison.png) · [`qualitative_cases.png`](figures/qualitative_cases.png)
+> 可视化对照：[`twin_cliff_comparison.png`](../../figures/twin_cliff_comparison.png) · [`qualitative_cases.png`](../../figures/qualitative_cases.png)
 
-![孪生断崖与 TSR 对比](figures/twin_cliff_comparison.png)
+![孪生断崖与 TSR 对比](../../figures/twin_cliff_comparison.png)
 
-![定性胜出案例](figures/qualitative_cases.png)
+![定性胜出案例](../../figures/qualitative_cases.png)
 
 ---
 
@@ -109,9 +109,9 @@
 | **1-Shot 训练增强**（1 张实拍/SKU） | VolDec + FT-Diff | **`96.26%`** | **`90.54%`** | `96.67%` | `95.73%` | **总体/体积/Type-AR 全场第一** |
 | **全量训练增强**（~32 实拍/SKU） | VolDec + FT-Diff | **`100.00%`** | **`100.00%`** | **`100.00%`** | **`100.00%`** | 各分支全面超越 No-Diff |
 
-> 可视化对比拼图：[`diffusion_posm_zeroshot_grid.png`](figures/diffusion_posm_zeroshot_grid.png) · [`diffusion_comparison_grid.png`](figures/diffusion_comparison_grid.png)
+> 可视化对比拼图：[`diffusion_posm_zeroshot_grid.png`](../../figures/diffusion_posm_zeroshot_grid.png) · [`diffusion_comparison_grid.png`](../../figures/diffusion_comparison_grid.png)
 
-![Diffusion 5列对比](figures/diffusion_comparison_grid.png)
+![Diffusion 5列对比](../../figures/diffusion_comparison_grid.png)
 
 *观察到的诚实细节*：在 0-Shot/1-Shot 下 `FT-Diff` 对 `Flavor` 有约 `-1~2.7 pp` 的轻微压低（源于 192×192 光照偏色会轻微改变浅色香型标签的色相），后续扩展时应对 Flavor 簇调低色偏残差强度（或引入颜色一致性保护）。
 
@@ -137,9 +137,9 @@
 | **未见 8 簇 (n=376)** | VolDec No-Diff | `80.85%` | `75.85% (23.19%)` | `75.85%` | — | `86.98%` |
 | **未见 8 簇 (n=376)** | VolDec + FT-Diff | `80.59%` | `72.46% (26.57%)` | `72.46%` | — | `90.53%` |
 
-> 可视化图表：[`stress_tests_comparison.png`](figures/stress_tests_comparison.png)
+> 可视化图表：[`stress_tests_comparison.png`](../../figures/stress_tests_comparison.png)
 
-![冷启动与未见簇泛化压测](figures/stress_tests_comparison.png)
+![冷启动与未见簇泛化压测](../../figures/stress_tests_comparison.png)
 
 ---
 
@@ -147,11 +147,11 @@
 
 | 防御项 | 关键结果 | 原始文件 |
 |---|---|---|
-| **防御 1：级联 RapidOCR**（444 张 Volume 实拍） | 任意文本检出 `94.59%`，但**精确规格数字命中率仅 `31.53%`**（**`68.69%` 缺失/歧义**）；**`Type-MicroText` 为 `0.00%`（0/60）**；估计级联 `Volume R@1 = 83.75%`；耗时 `P50 = 288.34 ms / P99 = 536.88 ms`。 | [`reviewer_defense_ocr_cascade.json`](metrics/reviewer_defense_ocr_cascade.json) |
-| **防御 2：±20% 非等比拉伸反事实测试** | `B3' Forced-Resize z_vol`：`0.9200`（`-20%` 为 `0.9202`，`+20%` 为 `0.9200`，**完全无反应**）；`VolDec z_vol`：`0.9333 → 0.9279`（`-20%` 降 `-0.0054`，**敏感度高 54 倍**）；`VolDec z_series`：`0.9677`（稳定不变）。 | [`counterfactual_stretch.png`](figures/counterfactual_stretch.png) |
-| **防御 3：10,000-SKU 延迟压测** | Stage-1 Faiss HNSW：`P50 = 0.375 ms / P99 = 1.384 ms`；Stage-2 Top-50 **GPU FP16**：**`P50 = 2.316 ms / P99 = 2.361 ms`（< 5 ms）**；CPU FP32 未量化：`P50 = 51.64 ms / P99 = 103.49 ms`。 | [`latency_benchmark.json`](metrics/latency_benchmark.json) |
+| **防御 1：级联 RapidOCR**（444 张 Volume 实拍） | 任意文本检出 `94.59%`，但**精确规格数字命中率仅 `31.53%`**（**`68.69%` 缺失/歧义**）；**`Type-MicroText` 为 `0.00%`（0/60）**；估计级联 `Volume R@1 = 83.75%`；耗时 `P50 = 288.34 ms / P99 = 536.88 ms`。 | [`reviewer_defense_ocr_cascade.json`](../../metrics/reviewer_defense_ocr_cascade.json) |
+| **防御 2：±20% 非等比拉伸反事实测试** | `B3' Forced-Resize z_vol`：`0.9200`（`-20%` 为 `0.9202`，`+20%` 为 `0.9200`，**完全无反应**）；`VolDec z_vol`：`0.9333 → 0.9279`（`-20%` 降 `-0.0054`，**敏感度高 54 倍**）；`VolDec z_series`：`0.9677`（稳定不变）。 | [`counterfactual_stretch.png`](../../figures/counterfactual_stretch.png) |
+| **防御 3：10,000-SKU 延迟压测** | Stage-1 Faiss HNSW：`P50 = 0.375 ms / P99 = 1.384 ms`；Stage-2 Top-50 **GPU FP16**：**`P50 = 2.316 ms / P99 = 2.361 ms`（< 5 ms）**；CPU FP32 未量化：`P50 = 51.64 ms / P99 = 103.49 ms`。 | [`latency_benchmark.json`](../../metrics/latency_benchmark.json) |
 
-![反事实非等比拉伸测试](figures/counterfactual_stretch.png)
+![反事实非等比拉伸测试](../../figures/counterfactual_stretch.png)
 
 ---
 
@@ -176,4 +176,4 @@
 - **最佳权重**：
   - VolDec + FT-Diff：`results/checkpoints/voldec_plus_diff/best.pt`（本地产物，未入库）
   - 商品微调 Diffusion Refiner：`results/diffusion/fit/refiner.pt`（本地产物，未入库）
-- **全部图表**（[`results/figures/`](figures/)）：`data_sanity_grid.png`、`diffusion_posm_zeroshot_grid.png`、`diffusion_comparison_grid.png`、`twin_cliff_comparison.png`、`stress_tests_comparison.png`、`counterfactual_stretch.png`、`qualitative_cases.png`
+- **全部图表**（[`results/figures/`](../../figures/)）：`data_sanity_grid.png`、`diffusion_posm_zeroshot_grid.png`、`diffusion_comparison_grid.png`、`twin_cliff_comparison.png`、`stress_tests_comparison.png`、`counterfactual_stretch.png`、`qualitative_cases.png`
