@@ -20,6 +20,7 @@ from voldec.data.transforms import (
     erase_norm_boxes,
     letterbox_with_meta,
     tight_crop_catalog,
+    tight_crop_catalog_padded,
 )
 
 GRAY_FILL = (128, 128, 128)
@@ -369,6 +370,20 @@ def build_real_letterbox_views(
     return canvas_det, canvas_vol, canvas_vol_cf, geo_meta, patch_mask, body_wh
 
 
+def tight_crop_catalog_to_lb128(
+    img_384: Image.Image,
+    content_box: list[float] | tuple[float, ...],
+    size: int = 384,
+    pad_frac: float = 0.03,
+    fill=GRAY_FILL,
+) -> Image.Image:
+    """Unified catalog preprocessing: strip gray box -> tight crop fg + white safety pad -> LB-128."""
+    img_body, _ = crop_content_box(img_384, content_box)
+    img_fg = tight_crop_catalog_padded(img_body, pad_frac=pad_frac)
+    canvas, _, _ = letterbox_with_meta(img_fg, size=size, fill=fill, patch_size=16, tight_white=False)
+    return canvas
+
+
 def build_catalog_letterbox_views(
     img_384: Image.Image,
     rec: dict,
@@ -381,12 +396,13 @@ def build_catalog_letterbox_views(
     size: int = 384,
     patch_size: int = 16,
     fill=GRAY_FILL,
+    tight_pad_frac: float = 0.03,
 ):
-    """For catalog_white: crop content_box -> tight_crop_catalog (aligns AR to fg_ar and boxes to [0,1]^4)
+    """For catalog_white: crop content_box -> tight_crop_catalog_padded (aligns AR to fg_ar and boxes to [0,1]^4)
     -> ph_aug -> optional CF erase -> optional seeded homography -> letterbox to 384x384 gray-128.
     """
     img_body, _ = crop_content_box(img_384, rec["content_box"])
-    img_tight = tight_crop_catalog(img_body)
+    img_tight = tight_crop_catalog_padded(img_body, pad_frac=tight_pad_frac)
     body_wh = img_tight.size
 
     img_det_body = ph_aug(img_tight) if ph_aug is not None else img_tight

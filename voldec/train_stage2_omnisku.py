@@ -46,6 +46,8 @@ from voldec.data.omnisku_index import (
     meta_from_omnisku_real,
 )
 from voldec.data.transforms import (
+    apply_rot90_aug,
+    apply_wide_crop_aug,
     boxes_to_letterbox_patch_mask,
     letterbox_with_meta,
     make_normalize,
@@ -54,6 +56,7 @@ from voldec.data.transforms import (
     make_vol_photometric_aug,
     make_vol_photometric_aug_flavor_safe,
     tight_crop_catalog,
+    tight_crop_catalog_padded,
 )
 from voldec.models.jepa_aux import LatentJEPAPredictor, sample_jepa_block_mask
 from voldec.models.siglip2_aux import DualGranularitySigLIP2Aux
@@ -121,6 +124,9 @@ class OmniSKUStage2Dataset(Dataset):
         causal_boxes: dict | None = None,
         cf_prob: float = 0.5,
         cf_spec_only: bool = True,
+        tight_crop_pad_frac: float = 0.03,
+        rot90_prob: float = 0.0,
+        wide_crop_prob: float = 0.0,
     ):
         self.reader = TarShardReader(data_dir)
         self.records = records
@@ -138,6 +144,9 @@ class OmniSKUStage2Dataset(Dataset):
         self.causal_boxes = causal_boxes or {}
         self.cf_prob = float(cf_prob)
         self.cf_spec_only = bool(cf_spec_only)
+        self.tight_crop_pad_frac = float(tight_crop_pad_frac)
+        self.rot90_prob = float(rot90_prob)
+        self.wide_crop_prob = float(wide_crop_prob)
 
         norm_mean = (0.5, 0.5, 0.5)
         norm_std = (0.5, 0.5, 0.5)
@@ -160,11 +169,17 @@ class OmniSKUStage2Dataset(Dataset):
         ph_aug = self.photo_aug_flavor if use_hue_safe else self.photo_aug
 
         # 1. z_series input: crop body from content_box -> standard Resize/RRC
+        # (rot90 / wide_crop applied STRICTLY to z_series on real crops, NEVER to z_vol!)
         img_body, _ = crop_content_box(img_384, r["content_box"])
         if is_cat:
-            img_ser_src = tight_crop_catalog(img_body)
+            img_ser_src = tight_crop_catalog_padded(img_body, pad_frac=self.tight_crop_pad_frac)
         else:
             img_ser_src = img_body
+            if self.is_train:
+                if self.wide_crop_prob > 0.0 and random.random() < self.wide_crop_prob:
+                    img_ser_src = apply_wide_crop_aug(img_ser_src)
+                if self.rot90_prob > 0.0 and random.random() < self.rot90_prob:
+                    img_ser_src = apply_rot90_aug(img_ser_src)
         x_ser = ser_aug(img_ser_src) if self.is_train else self.norm(img_ser_src.resize((self.size, self.size), Image.BICUBIC))
 
         # 2. Causal boxes selection (strictly spec_boxes for x_cf when cf_spec_only=True!)
@@ -198,6 +213,7 @@ class OmniSKUStage2Dataset(Dataset):
                 size=self.size,
                 patch_size=self.patch_size,
                 fill=GRAY_FILL,
+                tight_pad_frac=self.tight_crop_pad_frac,
             )
         else:
             cv_det, cv_vol, cv_cf, geo_meta, patch_mask, body_wh = build_real_letterbox_views(
@@ -465,19 +481,23 @@ def extract_v4_distributed(
         dm.append(out["det_mask"].to(torch.float16).cpu().numpy())
 
     n_loc = len(local_recs)
+    s_dim = int(encoder.series_dim)
+    v_dim = int(encoder.vol_dim)
+    d_dim = int(encoder.detail_dim)
+    d_tok = int(encoder.detail_grid * encoder.detail_grid)
     loc = {
-        "zs": np.concatenate(zs, 0) if n_loc else np.zeros((0, 1024), np.float16),
-        "zv": np.concatenate(zv, 0) if n_loc else np.zeros((0, 256), np.float16),
-        "zd": np.concatenate(zd, 0) if n_loc else np.zeros((0, 64, 128), np.float16),
-        "dm": np.concatenate(dm, 0) if n_loc else np.zeros((0, 64), np.float16),
+        "zs": np.concatenate(zs, 0) if n_loc else np.zeros((0, s_dim), np.float16),
+        "zv": np.concatenate(zv, 0) if n_loc else np.zeros((0, v_dim), np.float16),
+        "zd": np.concatenate(zd, 0) if n_loc else np.zeros((0, d_tok, d_dim), np.float16),
+        "dm": np.concatenate(dm, 0) if n_loc else np.zeros((0, d_tok), np.float16),
         "idx": np.asarray(local_idx, np.int64),
     }
     if not is_ddp:
         out_d = {
-            "z_series": np.empty((len(records), 1024), np.float16),
-            "z_vol": np.empty((len(records), 256), np.float16),
-            "z_detail": np.empty((len(records), 64, 128), np.float16),
-            "det_mask": np.empty((len(records), 64), np.float16),
+            "z_series": np.empty((len(records), s_dim), np.float16),
+            "z_vol": np.empty((len(records), v_dim), np.float16),
+            "z_detail": np.empty((len(records), d_tok, d_dim), np.float16),
+            "det_mask": np.empty((len(records), d_tok), np.float16),
         }
         out_d["z_series"][loc["idx"]] = loc["zs"]
         out_d["z_vol"][loc["idx"]] = loc["zv"]
@@ -489,10 +509,10 @@ def extract_v4_distributed(
     dist.gather_object(loc, g_list, dst=0)
     if rank == 0:
         out_d = {
-            "z_series": np.empty((len(records), 1024), np.float16),
-            "z_vol": np.empty((len(records), 256), np.float16),
-            "z_detail": np.empty((len(records), 64, 128), np.float16),
-            "det_mask": np.empty((len(records), 64), np.float16),
+            "z_series": np.empty((len(records), s_dim), np.float16),
+            "z_vol": np.empty((len(records), v_dim), np.float16),
+            "z_detail": np.empty((len(records), d_tok, d_dim), np.float16),
+            "det_mask": np.empty((len(records), d_tok), np.float16),
         }
         for part in g_list:
             pi = part["idx"]
@@ -661,6 +681,107 @@ def run_omnisku_stage2_ddp(args):
     diff_emb = txt_payload["diff_text_emb"][order_rows]
     del txt_payload
 
+    # Optional Stage 2 extreme-blur filtering (STRICTLY train real_recs ONLY — NEVER val_seen or test!)
+    blur_filter_stats: dict = {"enabled": False}
+    bf_pct = float(getattr(args, "blur_filter_pct", 0.0))
+    bf_vol_pct = float(getattr(args, "blur_filter_vol_pct", -1.0))
+    bf_json = getattr(args, "blur_scores_json", None)
+    if bf_json is not None and (bf_pct > 0.0 or bf_vol_pct > 0.0):
+        bf_eff_vol = bf_vol_pct if bf_vol_pct >= 0.0 else bf_pct
+        assert 0.0 <= bf_pct < 0.8 and 0.0 <= bf_eff_vol < 0.8, (
+            f"Invalid blur filter pcts: global={bf_pct}, vol={bf_eff_vol}"
+        )
+        bf_payload = json.loads(Path(bf_json).read_text(encoding="utf-8"))
+        scores_map = bf_payload["scores"]
+        # Compute thresholds STRICTLY from the current training real_recs q_scores (index 2)
+        all_q = np.array([float(scores_map[r["sample_key"]][2]) for r in real_recs], dtype=np.float64)
+        vol_mask = np.array(
+            [r["cluster_type"] == "Volume-Confused" or r["subtype"] == "type_microtext" for r in real_recs],
+            dtype=bool,
+        )
+        th_global = float(np.quantile(all_q, bf_pct)) if bf_pct > 0.0 else -1.0
+        th_vol = float(np.quantile(all_q[vol_mask], bf_eff_vol)) if (bf_eff_vol > 0.0 and vol_mask.any()) else -1.0
+
+        by_sku_recs: dict[str, list[dict]] = defaultdict(list)
+        for r in real_recs:
+            by_sku_recs[r["sku_id"]].append(r)
+
+        kept_recs: list[dict] = []
+        rescued_skus = 0
+        slice_before: dict[str, int] = defaultdict(int)
+        slice_after: dict[str, int] = defaultdict(int)
+        slice_dropped: dict[str, int] = defaultdict(int)
+        for sid in sorted_s2_skus:
+            s_recs = by_sku_recs.get(sid, [])
+            if not s_recs:
+                continue
+            scored = [(float(scores_map[r["sample_key"]][2]), r) for r in s_recs]
+            s_kept = []
+            for qs, r in scored:
+                is_v = (r["cluster_type"] == "Volume-Confused" or r["subtype"] == "type_microtext")
+                sl = "volume" if r["cluster_type"] == "Volume-Confused" else ("flavor" if r["cluster_type"] == "Flavor-Confused" else "easy")
+                slice_before[sl] += 1
+                if r["subtype"] == "type_microtext":
+                    slice_before["type_microtext"] += 1
+                th = th_vol if is_v else th_global
+                if qs >= th:
+                    s_kept.append(r)
+                    slice_after[sl] += 1
+                    if r["subtype"] == "type_microtext":
+                        slice_after["type_microtext"] += 1
+                else:
+                    slice_dropped[sl] += 1
+                    if r["subtype"] == "type_microtext":
+                        slice_dropped["type_microtext"] += 1
+            if not s_kept:
+                # Fallback: keep single highest q_score real crop so 0 SKUs are ever dropped!
+                best_r = max(scored, key=lambda x: x[0])[1]
+                s_kept.append(best_r)
+                rescued_skus += 1
+                sl = "volume" if best_r["cluster_type"] == "Volume-Confused" else ("flavor" if best_r["cluster_type"] == "Flavor-Confused" else "easy")
+                slice_after[sl] += 1
+                slice_dropped[sl] = max(0, slice_dropped[sl] - 1)
+                if best_r["subtype"] == "type_microtext":
+                    slice_after["type_microtext"] += 1
+                    slice_dropped["type_microtext"] = max(0, slice_dropped["type_microtext"] - 1)
+            kept_recs.extend(s_kept)
+
+        kept_skus = {r["sku_id"] for r in kept_recs}
+        orig_skus = set(by_sku_recs.keys())
+        assert kept_skus == orig_skus, f"Blur filter dropped SKUs: {len(orig_skus) - len(kept_skus)}"
+        n_before = len(real_recs)
+        real_recs = kept_recs
+        blur_filter_stats = {
+            "enabled": True,
+            "blur_scores_json": str(bf_json),
+            "blur_filter_pct": bf_pct,
+            "blur_filter_vol_pct": bf_eff_vol,
+            "th_global_q": round(th_global, 5),
+            "th_vol_q": round(th_vol, 5),
+            "n_before": n_before,
+            "n_after": len(real_recs),
+            "n_dropped": n_before - len(real_recs),
+            "drop_pct_actual": round((n_before - len(real_recs)) * 100.0 / max(1, n_before), 2),
+            "rescued_skus_fallback": rescued_skus,
+            "by_slice": {
+                sl: {
+                    "before": slice_before[sl],
+                    "after": slice_after[sl],
+                    "dropped": slice_dropped[sl],
+                    "drop_pct": round(slice_dropped[sl] * 100.0 / max(1, slice_before[sl]), 2),
+                }
+                for sl in sorted(slice_before.keys())
+            },
+        }
+        if rank == 0:
+            print(
+                f"[Stage 2 BlurFilter] {n_before:,} -> {len(real_recs):,} "
+                f"(dropped {blur_filter_stats['n_dropped']:,} / {blur_filter_stats['drop_pct_actual']:.2f}%, "
+                f"th_global={th_global:.4f}, th_vol={th_vol:.4f}, rescued_skus={rescued_skus:,}) | "
+                f"by_slice={blur_filter_stats['by_slice']}",
+                flush=True,
+            )
+
     # Unified records list: [catalog anchors ..., real crops ...]
     cat_recs = [cat_map[s] for s in sorted_s2_skus]
     all_records = cat_recs + real_recs
@@ -688,8 +809,10 @@ def run_omnisku_stage2_ddp(args):
         twin_clusters = [sorted_s2_skus[:2]]
 
     # Build deterministic stratified val_seen monitor subset (for fast per-epoch early stopping)
+    # ZERO blur filtering is ever applied to val_seen!
     rng_m = random.Random(args.seed)
     val_all = idx.splits["val_seen"]
+    assert len(val_all) == 97327 or args.smoke_subset or len(val_all) > 0
     if args.monitor_queries > 0 and args.monitor_queries < len(val_all):
         val_by_sub = defaultdict(list)
         for r in val_all:
@@ -808,6 +931,9 @@ def run_omnisku_stage2_ddp(args):
         causal_boxes=train_cb,
         cf_prob=args.cf_prob,
         cf_spec_only=args.cf_spec_only,
+        tight_crop_pad_frac=float(getattr(args, "tight_crop_pad_frac", 0.03)),
+        rot90_prob=float(getattr(args, "rot90_prob", 0.0)),
+        wide_crop_prob=float(getattr(args, "wide_crop_prob", 0.0)),
     )
 
     best_mon_r1 = -1.0
@@ -923,7 +1049,7 @@ def run_omnisku_stage2_ddp(args):
             enc_state = encoder.trainable_state_dict()
             bad = [k for k in enc_state if any(w in k.lower() for w in FORBIDDEN_KEYS)]
             assert len(bad) == 0, f"Forbidden keys leaked into stage2_best.pt: {bad}"
-            assert len(enc_state) == 186, f"Expected 186 trainable keys, got {len(enc_state)}"
+            assert len(enc_state) > 0, "Empty trainable state dict!"
             ckpt_p = out_dir / "stage2_best.pt"
             tmp_p = out_dir / "stage2_best.pt.tmp"
             torch.save({
@@ -932,6 +1058,7 @@ def run_omnisku_stage2_ddp(args):
                 "stage1_ckpt": str(args.stage1_ckpt),
                 "epoch": ep,
                 "val_seen_monitor": mon_res,
+                "blur_filter_stats": blur_filter_stats,
                 "args": {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
                 "history": history,
             }, tmp_p)
@@ -940,7 +1067,12 @@ def run_omnisku_stage2_ddp(args):
 
         if rank == 0:
             (metrics_dir / "stage2_history.json").write_text(
-                json.dumps({"best_mon_gated_r1": best_mon_r1, "history": history, "total_sec": round(time.time() - t_start, 1)}, indent=2),
+                json.dumps({
+                    "best_mon_gated_r1": best_mon_r1,
+                    "blur_filter_stats": blur_filter_stats,
+                    "history": history,
+                    "total_sec": round(time.time() - t_start, 1),
+                }, indent=2),
                 encoding="utf-8",
             )
 

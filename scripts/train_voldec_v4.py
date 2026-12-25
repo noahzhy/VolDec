@@ -400,6 +400,12 @@ def main():
     ap.add_argument("--patience", type=int, default=4)
     ap.add_argument("--monitor-queries", type=int, default=8000)
     ap.add_argument("--monitor-gallery-min", type=int, default=12000)
+    ap.add_argument("--tight-crop-pad-frac", type=float, default=0.03)
+    ap.add_argument("--rot90-prob", type=float, default=0.0, help="Low-prob ±90 deg aug STRICTLY on z_series real crops")
+    ap.add_argument("--wide-crop-prob", type=float, default=0.0, help="Low-prob wide crop aug STRICTLY on z_series real crops")
+    ap.add_argument("--blur-scores-json", type=Path, default=None, help="Offline Stage 2 training real-crop blur scores JSON")
+    ap.add_argument("--blur-filter-pct", type=float, default=0.0, help="Drop bottom-P fraction of blurriest Stage 2 train real crops (e.g. 0.12)")
+    ap.add_argument("--blur-filter-vol-pct", type=float, default=-1.0, help="Override blur drop fraction for Volume/type_microtext slices (-1 -> use --blur-filter-pct)")
     ap.add_argument("--smoke-subset", action="store_true")
     args = ap.parse_args()
 

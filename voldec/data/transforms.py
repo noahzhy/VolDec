@@ -2,9 +2,11 @@
 plus geometry metadata and blur sharpness estimation for gated reranking.
 """
 
+import io
+import random
 import cv2
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 import torch
 from torchvision import transforms
 
@@ -12,7 +14,7 @@ IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD = (0.229, 0.224, 0.225)
 
 
-def extract_foreground_bbox(img: Image.Image, white_thresh: int = 242):
+def extract_foreground_bbox(img: Image.Image, white_thresh: int = 242, pad_frac: float = 0.01):
     """Estimate tight foreground bbox on white/near-white catalog images.
     Returns (x0, y0, x1, y1) in pixel coordinates, or full image if unclear.
     """
@@ -34,7 +36,7 @@ def extract_foreground_bbox(img: Image.Image, white_thresh: int = 242):
     x0, x1 = int(xs.min()), int(xs.max()) + 1
     y0, y1 = int(ys.min()), int(ys.max()) + 1
     # Small safety margin
-    pad = max(2, int(0.01 * max(w, h)))
+    pad = max(2, int(pad_frac * max(w, h))) if pad_frac > 0.0 else 0
     x0 = max(0, x0 - pad)
     y0 = max(0, y0 - pad)
     x1 = min(w, x1 + pad)
@@ -42,10 +44,122 @@ def extract_foreground_bbox(img: Image.Image, white_thresh: int = 242):
     return x0, y0, x1, y1
 
 
-def tight_crop_catalog(img: Image.Image) -> Image.Image:
+def tight_crop_catalog(img: Image.Image, pad_frac: float = 0.01) -> Image.Image:
     """Tightly crop white border around catalog product so AR reflects physical shape."""
-    x0, y0, x1, y1 = extract_foreground_bbox(img)
+    x0, y0, x1, y1 = extract_foreground_bbox(img, pad_frac=pad_frac)
     return img.crop((x0, y0, x1, y1))
+
+
+def tight_crop_catalog_padded(img: Image.Image, pad_frac: float = 0.03) -> Image.Image:
+    """Tightly crop white border around catalog product, then add clean white safety margin."""
+    img = img.convert("RGB")
+    x0, y0, x1, y1 = extract_foreground_bbox(img, pad_frac=0.0)
+    fg = img.crop((x0, y0, x1, y1))
+    if pad_frac > 0.0:
+        pad = max(2, int(round(pad_frac * max(fg.width, fg.height))))
+        fg = ImageOps.expand(fg, pad, fill=(255, 255, 255))
+    return fg
+
+
+def apply_wide_crop_aug(
+    img: Image.Image,
+    scale_range: tuple[float, float] = (0.78, 0.96),
+    ratio_range: tuple[float, float] = (0.85, 1.18),
+) -> Image.Image:
+    """Moderate wide/partial crop augmentation keeping product identity intact."""
+    w, h = img.size
+    if w < 16 or h < 16:
+        return img
+    area = float(w * h)
+    for _ in range(10):
+        target_area = area * float(np.random.uniform(scale_range[0], scale_range[1]))
+        ar_mul = float(np.random.uniform(ratio_range[0], ratio_range[1]))
+        base_ar = w / float(h)
+        new_ar = base_ar * ar_mul
+        cw = int(round(np.sqrt(target_area * new_ar)))
+        ch = int(round(np.sqrt(target_area / max(new_ar, 1e-4))))
+        if 8 <= cw <= w and 8 <= ch <= h:
+            x0 = int(np.random.randint(0, w - cw + 1))
+            y0 = int(np.random.randint(0, h - ch + 1))
+            return img.crop((x0, y0, x0 + cw, y0 + ch))
+    return img
+
+
+def apply_rot90_aug(img: Image.Image) -> Image.Image:
+    """Randomly rotate image by +90 or -90 degrees (handles sideways shelf placement)."""
+    if float(np.random.random()) < 0.5:
+        return img.transpose(Image.Transpose.ROTATE_90)
+    return img.transpose(Image.Transpose.ROTATE_270)
+
+
+def _apply_linear_motion_blur(arr_rgb: np.ndarray, ksize: int, angle_deg: float) -> np.ndarray:
+    """Apply directional linear motion blur kernel to an uint8 RGB numpy array."""
+    k = np.zeros((ksize, ksize), dtype=np.float32)
+    k[ksize // 2, :] = 1.0
+    rot_m = cv2.getRotationMatrix2D((ksize * 0.5 - 0.5, ksize * 0.5 - 0.5), angle_deg, 1.0)
+    k = cv2.warpAffine(k, rot_m, (ksize, ksize))
+    s = float(k.sum())
+    if s > 1e-6:
+        k /= s
+    else:
+        k[ksize // 2, ksize // 2] = 1.0
+    return cv2.filter2D(arr_rgb, -1, k, borderType=cv2.BORDER_REPLICATE)
+
+
+def apply_real_degradation_aug(img: Image.Image) -> Image.Image:
+    """Simulate real far-distance / blurry / compressed shelf Query crops.
+
+    STRICTLY for real-crop Query side ONLY — NEVER call on catalog_white anchors!
+    """
+    out = img.convert("RGB")
+    applied = False
+
+    # 1. Low-res down/up resampling (short side 64px ~ 160px)
+    if random.random() < 0.80:
+        w, h = out.size
+        short = min(w, h)
+        target_short = random.randint(64, 160)
+        if short > target_short and short >= 16:
+            scale = target_short / float(short)
+            nw = max(8, int(round(w * scale)))
+            nh = max(8, int(round(h * scale)))
+            down_algo = cv2.INTER_AREA if random.random() < 0.5 else cv2.INTER_LINEAR
+            arr = cv2.resize(np.asarray(out), (nw, nh), interpolation=down_algo)
+            up_algo = Image.BILINEAR if random.random() < 0.5 else Image.BICUBIC
+            out = Image.fromarray(arr).resize((w, h), up_algo)
+            applied = True
+
+    # 2. Random Gaussian or directional motion blur
+    if random.random() < 0.75:
+        if random.random() < 0.5:
+            radius = random.uniform(0.6, 2.2)
+            out = out.filter(ImageFilter.GaussianBlur(radius=radius))
+        else:
+            ksize = random.choice((5, 7, 9, 11))
+            angle = random.uniform(0.0, 180.0)
+            out = Image.fromarray(_apply_linear_motion_blur(np.asarray(out), ksize, angle))
+        applied = True
+
+    # 3. JPEG compression + mild contrast/brightness degradation
+    if random.random() < 0.85:
+        quality = random.randint(30, 75)
+        buf = io.BytesIO()
+        out.save(buf, format="JPEG", quality=quality)
+        buf.seek(0)
+        out = Image.open(buf).convert("RGB")
+        out = ImageEnhance.Contrast(out).enhance(random.uniform(0.65, 1.05))
+        out = ImageEnhance.Brightness(out).enhance(random.uniform(0.75, 1.15))
+        applied = True
+
+    # Fallback guarantee so calling this function always produces real degradation
+    if not applied:
+        out = out.filter(ImageFilter.GaussianBlur(radius=1.2))
+        buf = io.BytesIO()
+        out.save(buf, format="JPEG", quality=50)
+        buf.seek(0)
+        out = Image.open(buf).convert("RGB")
+
+    return out
 
 
 def letterbox_with_meta(

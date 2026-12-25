@@ -47,6 +47,13 @@ from voldec.data.omnisku_index import (
     crop_content_box,
     load_omnisku_index,
     paste_into_gray_canvas,
+    tight_crop_catalog_to_lb128,
+)
+from voldec.data.transforms import (
+    apply_real_degradation_aug,
+    apply_rot90_aug,
+    apply_wide_crop_aug,
+    letterbox_with_meta,
 )
 
 
@@ -133,7 +140,13 @@ def extract_unfrozen_state_dict(suffix: TrainableSuffix, split_layer: int = 12) 
 
 
 class Stage1PairDataset(Dataset):
-    """Emits paired 384x384 neutral-gray letterbox views WITHOUT any Resize or RRC."""
+    """Emits paired 384x384 neutral-gray letterbox views.
+
+    Optional optimizations:
+      - tight_crop_catalog: crop content_box -> tight foreground + white pad -> LB-128
+        for catalog_white anchors (aligns Stage 1 with Stage 2 / Stage 4 geometry).
+      - rot90_prob / wide_crop_prob: orientation & partial-crop robustness on real crops.
+    """
 
     def __init__(
         self,
@@ -143,6 +156,11 @@ class Stage1PairDataset(Dataset):
         sku_to_idx: dict[str, int],
         is_train: bool = True,
         photo_aug_prob: float = 0.5,
+        tight_crop_catalog: bool = False,
+        tight_crop_pad_frac: float = 0.03,
+        rot90_prob: float = 0.0,
+        wide_crop_prob: float = 0.0,
+        real_degrade_prob: float = 0.0,
     ):
         self.reader = TarShardReader(data_dir)
         self.train_records = train_records
@@ -150,6 +168,11 @@ class Stage1PairDataset(Dataset):
         self.sku_to_idx = sku_to_idx
         self.is_train = is_train
         self.photo_aug_prob = photo_aug_prob
+        self.tight_crop_catalog = bool(tight_crop_catalog)
+        self.tight_crop_pad_frac = float(tight_crop_pad_frac)
+        self.rot90_prob = float(rot90_prob)
+        self.wide_crop_prob = float(wide_crop_prob)
+        self.real_degrade_prob = float(real_degrade_prob)
 
         self.sku_to_recs: dict[str, list[int]] = defaultdict(list)
         for i, r in enumerate(train_records):
@@ -164,24 +187,57 @@ class Stage1PairDataset(Dataset):
     def __len__(self):
         return len(self.train_records)
 
-    def _maybe_photo_aug(self, img_384: Image.Image, rec: dict) -> Image.Image:
-        if not self.is_train or random.random() >= self.photo_aug_prob:
+    def _aug_real(self, img_384: Image.Image, rec: dict, apply_degrade: bool = False) -> Image.Image:
+        if not self.is_train:
+            return img_384
+        do_photo = random.random() < self.photo_aug_prob
+        do_wide = self.wide_crop_prob > 0.0 and random.random() < self.wide_crop_prob
+        do_rot = self.rot90_prob > 0.0 and random.random() < self.rot90_prob
+        do_deg = bool(apply_degrade)
+        if not (do_photo or do_wide or do_rot or do_deg):
             return img_384
         body, box_px = crop_content_box(img_384, rec["content_box"])
-        body = self.photo_aug(body)
+        if do_deg:
+            body = apply_real_degradation_aug(body)
+        if do_photo:
+            body = self.photo_aug(body)
+        geom_changed = False
+        if do_wide:
+            body = apply_wide_crop_aug(body)
+            geom_changed = True
+        if do_rot:
+            body = apply_rot90_aug(body)
+            geom_changed = True
+        if geom_changed:
+            canvas, _, _ = letterbox_with_meta(body, size=384, fill=GRAY_FILL, patch_size=16, tight_white=False)
+            return canvas
         return paste_into_gray_canvas(body, box_px, size=384, fill=GRAY_FILL)
 
     def __getitem__(self, idx: int):
         r_a = self.train_records[idx]
         sid = r_a["sku_id"]
-        img_a = self._maybe_photo_aug(self.reader.read_rec(r_a), r_a)
-
         cat_rec = self.cat_map.get(sid)
         if cat_rec is not None:
-            # has_both: (real_crop, catalog_white)
-            img_b = self.reader.read_rec(cat_rec)
+            # has_both: (real_crop, catalog_white) — degrade ONLY real side, NEVER catalog!
+            deg_a = self.is_train and self.real_degrade_prob > 0.0 and (random.random() < self.real_degrade_prob)
+            img_a = self._aug_real(self.reader.read_rec(r_a), r_a, apply_degrade=deg_a)
+            raw_cat = self.reader.read_rec(cat_rec)
+            if self.tight_crop_catalog:
+                img_b = tight_crop_catalog_to_lb128(
+                    raw_cat, cat_rec["content_box"], size=384,
+                    pad_frac=self.tight_crop_pad_frac, fill=GRAY_FILL,
+                )
+            else:
+                img_b = raw_cat
         else:
-            # real_only: (real_crop_i, real_crop_j) with j != i
+            # real_only: (real_crop_i, real_crop_j) — one-sided degradation ONLY!
+            deg_a, deg_b = False, False
+            if self.is_train and self.real_degrade_prob > 0.0 and (random.random() < self.real_degrade_prob):
+                if random.random() < 0.5:
+                    deg_a = True
+                else:
+                    deg_b = True
+            img_a = self._aug_real(self.reader.read_rec(r_a), r_a, apply_degrade=deg_a)
             siblings = self.sku_to_recs[sid]
             if len(siblings) >= 2:
                 cand = [j for j in siblings if j != idx]
@@ -189,7 +245,7 @@ class Stage1PairDataset(Dataset):
             else:
                 j = idx
             r_b = self.train_records[j]
-            img_b = self._maybe_photo_aug(self.reader.read_rec(r_b), r_b)
+            img_b = self._aug_real(self.reader.read_rec(r_b), r_b, apply_degrade=deg_b)
 
         return (
             self.to_tensor_norm(img_a),
@@ -199,10 +255,19 @@ class Stage1PairDataset(Dataset):
 
 
 class SingleImageDataset(Dataset):
-    def __init__(self, data_dir: Path, records: list[dict], sku_to_idx: dict[str, int] | None = None):
+    def __init__(
+        self,
+        data_dir: Path,
+        records: list[dict],
+        sku_to_idx: dict[str, int] | None = None,
+        tight_crop_catalog: bool = False,
+        tight_crop_pad_frac: float = 0.03,
+    ):
         self.reader = TarShardReader(data_dir)
         self.records = records
         self.sku_to_idx = sku_to_idx
+        self.tight_crop_catalog = bool(tight_crop_catalog)
+        self.tight_crop_pad_frac = float(tight_crop_pad_frac)
         self.to_tensor_norm = transforms.Compose([
             transforms.ToTensor(),
             transforms.Normalize(mean=(0.5, 0.5, 0.5), std=(0.5, 0.5, 0.5)),
@@ -214,6 +279,11 @@ class SingleImageDataset(Dataset):
     def __getitem__(self, idx: int):
         r = self.records[idx]
         im = self.reader.read_rec(r)
+        if self.tight_crop_catalog and r.get("is_catalog", False):
+            im = tight_crop_catalog_to_lb128(
+                im, r["content_box"], size=384,
+                pad_frac=self.tight_crop_pad_frac, fill=GRAY_FILL,
+            )
         lbl = self.sku_to_idx[r["sku_id"]] if self.sku_to_idx is not None else idx
         return self.to_tensor_norm(im), lbl, idx
 
@@ -387,14 +457,20 @@ def extract_distributed_embeddings(
     batch_size: int = 128,
     num_workers: int = 8,
     sku_to_idx: dict[str, int] | None = None,
+    tight_crop_catalog: bool = False,
+    tight_crop_pad_frac: float = 0.03,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Distributed BF16 feature extraction preserving exact record order."""
     suffix_module.eval()
     prefix.eval()
+    emb_dim = int(suffix_module.post_layernorm.normalized_shape[0])
     # Strided shard by rank so each rank processes contiguous chunks
     local_indices = list(range(rank, len(records), world_size))
     local_recs = [records[i] for i in local_indices]
-    ds = SingleImageDataset(data_dir, local_recs, sku_to_idx=sku_to_idx)
+    ds = SingleImageDataset(
+        data_dir, local_recs, sku_to_idx=sku_to_idx,
+        tight_crop_catalog=tight_crop_catalog, tight_crop_pad_frac=tight_crop_pad_frac,
+    )
     dl = DataLoader(ds, batch_size=batch_size, shuffle=False, num_workers=num_workers, pin_memory=True)
 
     embs = []
@@ -407,18 +483,18 @@ def extract_distributed_embeddings(
         embs.append(z.to(torch.float16).cpu().numpy())
         labels.append(yb.numpy())
 
-    local_emb = np.concatenate(embs, axis=0) if embs else np.zeros((0, 1024), dtype=np.float16)
+    local_emb = np.concatenate(embs, axis=0) if embs else np.zeros((0, emb_dim), dtype=np.float16)
     local_lbl = np.concatenate(labels, axis=0) if labels else np.zeros((0,), dtype=np.int64)
     local_idx = np.asarray(local_indices, dtype=np.int64)
 
     if not is_ddp:
-        out_emb = np.empty((len(records), local_emb.shape[1]), dtype=np.float16)
+        out_emb = np.empty((len(records), emb_dim), dtype=np.float16)
         out_lbl = np.empty((len(records),), dtype=np.int64)
         out_emb[local_idx] = local_emb
         out_lbl[local_idx] = local_lbl
         return out_emb, out_lbl
 
-    # Gather via CPU/NCCL object gather (small: 100k x 1024 fp16 = 200 MB total)
+    # Gather via CPU/NCCL object gather (small: 100k x D fp16 ~150-200 MB total)
     gathered_emb = [None] * world_size if is_main(rank) else None
     gathered_lbl = [None] * world_size if is_main(rank) else None
     gathered_idx = [None] * world_size if is_main(rank) else None
@@ -426,13 +502,13 @@ def extract_distributed_embeddings(
     dist.gather_object(local_lbl, gathered_lbl, dst=0)
     dist.gather_object(local_idx, gathered_idx, dst=0)
     if is_main(rank):
-        out_emb = np.empty((len(records), local_emb.shape[1]), dtype=np.float16)
+        out_emb = np.empty((len(records), emb_dim), dtype=np.float16)
         out_lbl = np.empty((len(records),), dtype=np.int64)
         for e, l, idx in zip(gathered_emb, gathered_lbl, gathered_idx):
             out_emb[idx] = e
             out_lbl[idx] = l
         return out_emb, out_lbl
-    return np.empty((0, 1024), dtype=np.float16), np.empty((0,), dtype=np.int64)
+    return np.empty((0, emb_dim), dtype=np.float16), np.empty((0,), dtype=np.int64)
 
 
 def mine_top50_neighbors(
@@ -449,6 +525,8 @@ def mine_top50_neighbors(
     k: int = 50,
     batch_size: int = 128,
     num_workers: int = 8,
+    tight_crop_catalog: bool = False,
+    tight_crop_pad_frac: float = 0.03,
 ) -> np.ndarray:
     """Extract 1 anchor embedding per train SKU and mine Top-K non-self neighbors via FAISS."""
     t0 = time.time()
@@ -456,6 +534,7 @@ def mine_top50_neighbors(
     emb_fp16, _ = extract_distributed_embeddings(
         prefix, suffix_module, data_dir, anchor_recs, device, rank, world_size, is_ddp,
         batch_size=batch_size, num_workers=num_workers,
+        tight_crop_catalog=tight_crop_catalog, tight_crop_pad_frac=tight_crop_pad_frac,
     )
     n_skus = len(sorted_train_skus)
     neighbors = np.empty((n_skus, k), dtype=np.int32)
@@ -504,16 +583,20 @@ def evaluate_val_seen(
     batch_size: int = 128,
     num_workers: int = 8,
     chunk: int = 1024,
+    tight_crop_catalog: bool = False,
+    tight_crop_pad_frac: float = 0.03,
 ) -> dict:
     """Exact GPU chunked Top-5 retrieval evaluation on val_seen vs train_full catalog_white."""
     t0 = time.time()
     g_emb, _ = extract_distributed_embeddings(
         prefix, suffix_module, data_dir, gallery_records, device, rank, world_size, is_ddp,
         batch_size=batch_size, num_workers=num_workers,
+        tight_crop_catalog=tight_crop_catalog, tight_crop_pad_frac=tight_crop_pad_frac,
     )
     q_emb, _ = extract_distributed_embeddings(
         prefix, suffix_module, data_dir, val_records, device, rank, world_size, is_ddp,
         batch_size=batch_size, num_workers=num_workers,
+        tight_crop_catalog=False, tight_crop_pad_frac=tight_crop_pad_frac,
     )
     metrics: dict = {}
     if is_main(rank):
@@ -651,6 +734,11 @@ def main():
     ap.add_argument("--triplet-margin", type=float, default=0.25)
     ap.add_argument("--triplet-weight", type=float, default=0.5)
     ap.add_argument("--photo-aug-prob", type=float, default=0.5)
+    ap.add_argument("--tight-crop-catalog", action="store_true", help="Unify catalog preprocessing: tight_crop_catalog_padded -> LB-128")
+    ap.add_argument("--tight-crop-pad-frac", type=float, default=0.03)
+    ap.add_argument("--rot90-prob", type=float, default=0.0, help="Low-prob ±90 deg rotation aug on real crops")
+    ap.add_argument("--wide-crop-prob", type=float, default=0.0, help="Low-prob moderate wide crop aug on real crops")
+    ap.add_argument("--real-degrade-prob", type=float, default=0.0, help="One-sided low-res/blur/JPEG degradation prob strictly on real crops (NEVER catalog)")
     ap.add_argument("--max-steps", type=int, default=0, help="If >0, cap steps/epoch for smoke test")
     ap.add_argument("--val-limit", type=int, default=0, help="If >0, cap val_seen queries for smoke test")
     ap.add_argument("--mining-limit", type=int, default=0, help="If >0, cap mining SKUs for smoke test")
@@ -707,18 +795,27 @@ def main():
             flush=True,
         )
 
-    # 2. Load SigLIP 2-Large-384 with SDPA & split prefix/suffix
+    # 2. Load SigLIP 2 (Base-384 or Large-384) with SDPA & split prefix/suffix
     full_vm = SiglipVisionModel.from_pretrained(
         args.backbone, local_files_only=True, attn_implementation="sdpa"
     )
     vm = full_vm.vision_model
+    n_layers = len(vm.encoder.layers)
+    hidden_dim = int(vm.config.hidden_size)
+    assert 0 <= args.split_layer < n_layers, f"split_layer={args.split_layer} invalid for {n_layers}-layer backbone!"
     prefix = FrozenPrefix(vm, split_layer=args.split_layer).to(device).eval()
     suffix_raw = TrainableSuffix(vm, split_layer=args.split_layer).to(device)
     del full_vm, vm
 
     n_unfrozen = sum(p.numel() for p in suffix_raw.parameters() if p.requires_grad)
     if is_main(rank):
-        print(f"[Stage 1 DDP] Unfrozen suffix params (layers {args.split_layer}..23 + norm + head): {n_unfrozen/1e6:.2f}M", flush=True)
+        print(
+            f"[Stage 1 DDP] Backbone hidden={hidden_dim}, layers={n_layers}, split={args.split_layer} | "
+            f"Unfrozen suffix params (layers {args.split_layer}..{n_layers-1} + norm + head): {n_unfrozen/1e6:.2f}M | "
+            f"tight_crop_catalog={args.tight_crop_catalog} (pad={args.tight_crop_pad_frac}) "
+            f"rot90={args.rot90_prob} wide_crop={args.wide_crop_prob} real_degrade={args.real_degrade_prob}",
+            flush=True,
+        )
 
     if args.verify_gradcache and is_main(rank):
         verify_gradcache_parity(prefix, suffix_raw, device, B_pairs=8, chunk=4)
@@ -748,6 +845,11 @@ def main():
     ds = Stage1PairDataset(
         args.data_dir, train_records, cat_map, sku_to_idx,
         is_train=True, photo_aug_prob=args.photo_aug_prob,
+        tight_crop_catalog=args.tight_crop_catalog,
+        tight_crop_pad_frac=args.tight_crop_pad_frac,
+        rot90_prob=args.rot90_prob,
+        wide_crop_prob=args.wide_crop_prob,
+        real_degrade_prob=args.real_degrade_prob,
     )
 
     best_r1 = -1.0
@@ -765,6 +867,7 @@ def main():
             mined = mine_top50_neighbors(
                 prefix, suffix_raw, args.data_dir, mine_skus, cat_map, first_real_map,
                 device, rank, world_size, is_ddp, k=50, batch_size=128, num_workers=args.num_workers,
+                tight_crop_catalog=args.tight_crop_catalog, tight_crop_pad_frac=args.tight_crop_pad_frac,
             )
             if args.mining_limit > 0:
                 # Pad remaining rows with simple fallback for smoke test
@@ -885,6 +988,7 @@ def main():
         val_m = evaluate_val_seen(
             prefix, suffix_raw, args.data_dir, val_records, gallery_records, sku_meta,
             device, rank, world_size, is_ddp, batch_size=128, num_workers=args.num_workers,
+            tight_crop_catalog=args.tight_crop_catalog, tight_crop_pad_frac=args.tight_crop_pad_frac,
         )
 
         ep_record = {
@@ -905,6 +1009,13 @@ def main():
             ckpt_payload = {
                 "unfrozen_backbone": unfrozen,
                 "split_layer": args.split_layer,
+                "hidden_dim": hidden_dim,
+                "n_layers": n_layers,
+                "tight_crop_catalog": args.tight_crop_catalog,
+                "tight_crop_pad_frac": args.tight_crop_pad_frac,
+                "real_degrade_prob": args.real_degrade_prob,
+                "rot90_prob": args.rot90_prob,
+                "wide_crop_prob": args.wide_crop_prob,
                 "backbone": args.backbone,
                 "epoch": ep,
                 "val_seen_metrics": val_m,
