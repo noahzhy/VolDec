@@ -1,0 +1,339 @@
+{
+  "best_mon_gated_r1": 90.14,
+  "blur_filter_stats": {
+    "enabled": false
+  },
+  "history": [
+    {
+      "epoch": 1,
+      "train_sec": 843.5,
+      "peak_vram_gb": 16.96,
+      "losses": {
+        "total": 3.21788,
+        "ser": 1.28903,
+        "vol": 0.49295,
+        "dec": 0.04161,
+        "det": 0.74789,
+        "sig": 0.77981,
+        "cf_v": 0.05561,
+        "has_cf_n": 12.91667,
+        "jepa": 0.38391,
+        "replay": 0.2553,
+        "cka_sv": 0.74553
+      },
+      "val_seen_monitor": {
+        "n_queries": 8000,
+        "n_gallery": 15120,
+        "s1_overall": 83.67,
+        "gated_overall": 88.02,
+        "gain_pp": 4.35,
+        "tsr": 4.59,
+        "easy": 92.18,
+        "volume": 81.38,
+        "type_ar": 80.53,
+        "type_scale": 82.02,
+        "type_microtext": 88.48,
+        "flavor": 87.9,
+        "eval_sec": 75.3
+      }
+    },
+    {
+      "epoch": 2,
+      "train_sec": 871.7,
+      "peak_vram_gb": 16.64,
+      "losses": {
+        "total": 2.36159,
+        "ser": 1.15686,
+        "vol": 0.28371,
+        "dec": 0.0449,
+        "det": 0.39992,
+        "sig": 0.57854,
+        "cf_v": 0.03656,
+        "has_cf_n": 12.70833,
+        "jepa": 0.24265,
+        "replay": 0.30771,
+        "cka_sv": 0.72176
+      },
+      "val_seen_monitor": {
+        "n_queries": 8000,
+        "n_gallery": 15120,
+        "s1_overall": 82.16,
+        "gated_overall": 88.25,
+        "gain_pp": 6.09,
+        "tsr": 4.55,
+        "easy": 92.05,
+        "volume": 82.03,
+        "type_ar": 81.26,
+        "type_scale": 82.21,
+        "type_microtext": 89.7,
+        "flavor": 88.34,
+        "eval_sec": 74.1
+      }
+    },
+    {
+      "epoch": 3,
+      "train_sec": 875.7,
+      "peak_vram_gb": 16.84,
+      "losses": {
+        "total": 2.1814,
+        "ser": 1.12858,
+        "vol": 0.24481,
+        "dec": 0.04466,
+        "det": 0.32948,
+        "sig": 0.51374,
+        "cf_v": 0.03253,
+        "has_cf_n": 12.9575,
+        "jepa": 0.22092,
+        "replay": 0.31192,
+        "cka_sv": 0.71519
+      },
+      "val_seen_monitor": {
+        "n_queries": 8000,
+        "n_gallery": 15120,
+        "s1_overall": 81.96,
+        "gated_overall": 88.71,
+        "gain_pp": 6.75,
+        "tsr": 4.36,
+        "easy": 92.4,
+        "volume": 83.42,
+        "type_ar": 83.18,
+        "type_scale": 82.81,
+        "type_microtext": 87.88,
+        "flavor": 87.65,
+        "eval_sec": 74.6
+      }
+    },
+    {
+      "epoch": 4,
+      "train_sec": 874.3,
+      "peak_vram_gb": 16.74,
+      "losses": {
+        "total": 2.05982,
+        "ser": 1.11147,
+        "vol": 0.21721,
+        "dec": 0.04422,
+        "det": 0.28177,
+        "sig": 0.46222,
+        "cf_v": 0.03154,
+        "has_cf_n": 12.77583,
+        "jepa": 0.20917,
+        "replay": 0.30832,
+        "cka_sv": 0.71467
+      },
+      "val_seen_monitor": {
+        "n_queries": 8000,
+        "n_gallery": 15120,
+        "s1_overall": 81.88,
+        "gated_overall": 88.92,
+        "gain_pp": 7.04,
+        "tsr": 4.24,
+        "easy": 92.45,
+        "volume": 83.54,
+        "type_ar": 82.9,
+        "type_scale": 84.39,
+        "type_microtext": 87.88,
+        "flavor": 88.4,
+        "eval_sec": 73.8
+      }
+    },
+    {
+      "epoch": 5,
+      "train_sec": 881.0,
+      "peak_vram_gb": 16.85,
+      "losses": {
+        "total": 1.96279,
+        "ser": 1.09286,
+        "vol": 0.19982,
+        "dec": 0.04397,
+        "det": 0.2446,
+        "sig": 0.42107,
+        "cf_v": 0.02944,
+        "has_cf_n": 12.63583,
+        "jepa": 0.20162,
+        "replay": 0.30774,
+        "cka_sv": 0.71127
+      },
+      "val_seen_monitor": {
+        "n_queries": 8000,
+        "n_gallery": 15120,
+        "s1_overall": 81.32,
+        "gated_overall": 89.17,
+        "gain_pp": 7.85,
+        "tsr": 4.17,
+        "easy": 92.55,
+        "volume": 83.95,
+        "type_ar": 83.35,
+        "type_scale": 83.2,
+        "type_microtext": 92.73,
+        "flavor": 88.78,
+        "eval_sec": 79.1
+      }
+    },
+    {
+      "epoch": 6,
+      "train_sec": 875.7,
+      "peak_vram_gb": 16.66,
+      "losses": {
+        "total": 1.9078,
+        "ser": 1.09225,
+        "vol": 0.1885,
+        "dec": 0.04354,
+        "det": 0.21768,
+        "sig": 0.39095,
+        "cf_v": 0.0295,
+        "has_cf_n": 12.63833,
+        "jepa": 0.19457,
+        "replay": 0.30773,
+        "cka_sv": 0.71106
+      },
+      "val_seen_monitor": {
+        "n_queries": 8000,
+        "n_gallery": 15120,
+        "s1_overall": 81.57,
+        "gated_overall": 89.47,
+        "gain_pp": 7.9,
+        "tsr": 4.08,
+        "easy": 92.73,
+        "volume": 84.57,
+        "type_ar": 84.03,
+        "type_scale": 83.99,
+        "type_microtext": 92.12,
+        "flavor": 88.9,
+        "eval_sec": 73.7
+      }
+    },
+    {
+      "epoch": 7,
+      "train_sec": 874.1,
+      "peak_vram_gb": 16.95,
+      "losses": {
+        "total": 1.85573,
+        "ser": 1.08208,
+        "vol": 0.17815,
+        "dec": 0.04338,
+        "det": 0.20215,
+        "sig": 0.36285,
+        "cf_v": 0.02877,
+        "has_cf_n": 12.94167,
+        "jepa": 0.18859,
+        "replay": 0.30462,
+        "cka_sv": 0.71241
+      },
+      "val_seen_monitor": {
+        "n_queries": 8000,
+        "n_gallery": 15120,
+        "s1_overall": 81.44,
+        "gated_overall": 89.6,
+        "gain_pp": 8.16,
+        "tsr": 3.93,
+        "easy": 92.91,
+        "volume": 84.53,
+        "type_ar": 83.97,
+        "type_scale": 84.98,
+        "type_microtext": 89.09,
+        "flavor": 89.15,
+        "eval_sec": 83.8
+      }
+    },
+    {
+      "epoch": 8,
+      "train_sec": 875.7,
+      "peak_vram_gb": 16.55,
+      "losses": {
+        "total": 1.80654,
+        "ser": 1.07631,
+        "vol": 0.16545,
+        "dec": 0.04319,
+        "det": 0.18294,
+        "sig": 0.34137,
+        "cf_v": 0.02833,
+        "has_cf_n": 12.79917,
+        "jepa": 0.18477,
+        "replay": 0.30412,
+        "cka_sv": 0.7109
+      },
+      "val_seen_monitor": {
+        "n_queries": 8000,
+        "n_gallery": 15120,
+        "s1_overall": 81.74,
+        "gated_overall": 89.95,
+        "gain_pp": 8.21,
+        "tsr": 3.8,
+        "easy": 92.88,
+        "volume": 85.43,
+        "type_ar": 84.65,
+        "type_scale": 86.17,
+        "type_microtext": 91.52,
+        "flavor": 89.59,
+        "eval_sec": 73.9
+      }
+    },
+    {
+      "epoch": 9,
+      "train_sec": 874.2,
+      "peak_vram_gb": 16.63,
+      "losses": {
+        "total": 1.79328,
+        "ser": 1.07511,
+        "vol": 0.16126,
+        "dec": 0.043,
+        "det": 0.18178,
+        "sig": 0.3289,
+        "cf_v": 0.02864,
+        "has_cf_n": 12.80333,
+        "jepa": 0.18145,
+        "replay": 0.30267,
+        "cka_sv": 0.70832
+      },
+      "val_seen_monitor": {
+        "n_queries": 8000,
+        "n_gallery": 15120,
+        "s1_overall": 81.77,
+        "gated_overall": 90.06,
+        "gain_pp": 8.29,
+        "tsr": 3.75,
+        "easy": 92.96,
+        "volume": 85.26,
+        "type_ar": 84.54,
+        "type_scale": 85.77,
+        "type_microtext": 91.52,
+        "flavor": 90.22,
+        "eval_sec": 74.1
+      }
+    },
+    {
+      "epoch": 10,
+      "train_sec": 873.0,
+      "peak_vram_gb": 17.06,
+      "losses": {
+        "total": 1.78253,
+        "ser": 1.07391,
+        "vol": 0.15985,
+        "dec": 0.04317,
+        "det": 0.17699,
+        "sig": 0.32585,
+        "cf_v": 0.02732,
+        "has_cf_n": 12.905,
+        "jepa": 0.18061,
+        "replay": 0.30265,
+        "cka_sv": 0.71162
+      },
+      "val_seen_monitor": {
+        "n_queries": 8000,
+        "n_gallery": 15120,
+        "s1_overall": 81.71,
+        "gated_overall": 90.14,
+        "gain_pp": 8.43,
+        "tsr": 3.69,
+        "easy": 92.93,
+        "volume": 85.55,
+        "type_ar": 84.88,
+        "type_scale": 85.97,
+        "type_microtext": 91.52,
+        "flavor": 90.22,
+        "eval_sec": 73.5
+      }
+    }
+  ],
+  "total_sec": 9479.0
+}

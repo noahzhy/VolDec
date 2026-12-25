@@ -1,0 +1,520 @@
+{
+  "rp2k": {
+    "meta": {
+      "rp2k_dir": "/datadrive/haoyu/VolDec/data/rp2k_cache/datasets/khyeh0719/rp2k-dataset/versions/2",
+      "rp2k_splits": "/datadrive/haoyu/VolDec/data/public_twin/rp2k_splits.json",
+      "backbone": "/datadrive/haoyu/VolDec/models/siglip2-base-patch16-384",
+      "stage1_ckpt": "/datadrive/haoyu/VolDec/results/omnisku120k_siglip2_base/checkpoints/s1_tight/stage1_best.pt",
+      "mode": "lb128",
+      "tight_white_used": false,
+      "n_gallery": 2374,
+      "n_queries": 43929,
+      "zero_rp2k_tuning": true,
+      "hybrid_cfg_used": null,
+      "note": ""
+    },
+    "models": {
+      "stage1": {
+        "overall_full_gal": {
+          "overall": {
+            "n": 43929,
+            "R@1": 68.94,
+            "R@5": 86.7,
+            "gap_r5_r1": 17.76,
+            "mAP@50": 76.92,
+            "TSR": 4.44,
+            "intra_cluster_R@1": 81.71,
+            "intra_cluster_n": 19133,
+            "macro_R@1": 69.26
+          },
+          "volume": {
+            "n": 9041,
+            "R@1": 65.13,
+            "R@5": 86.62,
+            "gap_r5_r1": 21.49,
+            "mAP@50": 74.81,
+            "TSR": 12.35,
+            "intra_cluster_R@1": 80.01,
+            "intra_cluster_n": 9041
+          },
+          "flavor": {
+            "n": 10092,
+            "R@1": 66.77,
+            "R@5": 85.9,
+            "gap_r5_r1": 19.13,
+            "mAP@50": 75.4,
+            "TSR": 8.24,
+            "intra_cluster_R@1": 83.22,
+            "intra_cluster_n": 10092
+          },
+          "easy": {
+            "n": 24796,
+            "R@1": 71.22,
+            "R@5": 87.06,
+            "gap_r5_r1": 15.84,
+            "mAP@50": 78.32,
+            "TSR": 0.0
+          },
+          "type_ar": {
+            "n": 4836,
+            "R@1": 73.06,
+            "R@5": 90.22,
+            "gap_r5_r1": 17.16,
+            "mAP@50": 80.95,
+            "TSR": 9.02,
+            "intra_cluster_R@1": 85.75,
+            "intra_cluster_n": 4836
+          },
+          "type_scale": {
+            "n": 3446,
+            "R@1": 54.76,
+            "R@5": 81.98,
+            "gap_r5_r1": 27.22,
+            "mAP@50": 66.77,
+            "TSR": 16.89,
+            "intra_cluster_R@1": 72.58,
+            "intra_cluster_n": 3446
+          },
+          "type_microtext": {
+            "n": 759,
+            "R@1": 61.66,
+            "R@5": 84.72,
+            "gap_r5_r1": 23.06,
+            "mAP@50": 72.26,
+            "TSR": 13.04,
+            "intra_cluster_R@1": 77.21,
+            "intra_cluster_n": 759
+          }
+        },
+        "twin_only_full_gal": {
+          "overall": {
+            "n": 19133,
+            "R@1": 65.99,
+            "R@5": 86.24,
+            "gap_r5_r1": 20.25,
+            "mAP@50": 75.12,
+            "TSR": 10.19,
+            "intra_cluster_R@1": 81.71,
+            "intra_cluster_n": 19133,
+            "macro_R@1": 66.51
+          },
+          "volume": {
+            "n": 9041,
+            "R@1": 65.13,
+            "R@5": 86.62,
+            "gap_r5_r1": 21.49,
+            "mAP@50": 74.81,
+            "TSR": 12.35,
+            "intra_cluster_R@1": 80.01,
+            "intra_cluster_n": 9041
+          },
+          "flavor": {
+            "n": 10092,
+            "R@1": 66.77,
+            "R@5": 85.9,
+            "gap_r5_r1": 19.13,
+            "mAP@50": 75.4,
+            "TSR": 8.24,
+            "intra_cluster_R@1": 83.22,
+            "intra_cluster_n": 10092
+          },
+          "easy": {
+            "n": 0,
+            "R@1": 0.0,
+            "R@5": 0.0,
+            "gap_r5_r1": 0.0,
+            "mAP@50": 0.0,
+            "TSR": 0.0
+          },
+          "type_ar": {
+            "n": 4836,
+            "R@1": 73.06,
+            "R@5": 90.22,
+            "gap_r5_r1": 17.16,
+            "mAP@50": 80.95,
+            "TSR": 9.02,
+            "intra_cluster_R@1": 85.75,
+            "intra_cluster_n": 4836
+          },
+          "type_scale": {
+            "n": 3446,
+            "R@1": 54.76,
+            "R@5": 81.98,
+            "gap_r5_r1": 27.22,
+            "mAP@50": 66.77,
+            "TSR": 16.89,
+            "intra_cluster_R@1": 72.58,
+            "intra_cluster_n": 3446
+          },
+          "type_microtext": {
+            "n": 759,
+            "R@1": 61.66,
+            "R@5": 84.72,
+            "gap_r5_r1": 23.06,
+            "mAP@50": 72.26,
+            "TSR": 13.04,
+            "intra_cluster_R@1": 77.21,
+            "intra_cluster_n": 759
+          }
+        },
+        "twin_only_split_gal": {
+          "overall": {
+            "n": 19133,
+            "R@1": 69.64,
+            "R@5": 88.8,
+            "gap_r5_r1": 19.16,
+            "mAP@50": 78.3,
+            "TSR": 11.59,
+            "intra_cluster_R@1": 81.71,
+            "intra_cluster_n": 19133,
+            "macro_R@1": 69.59
+          },
+          "volume": {
+            "n": 9041,
+            "R@1": 68.88,
+            "R@5": 89.86,
+            "gap_r5_r1": 20.98,
+            "mAP@50": 78.29,
+            "TSR": 13.95,
+            "intra_cluster_R@1": 80.01,
+            "intra_cluster_n": 9041
+          },
+          "flavor": {
+            "n": 10092,
+            "R@1": 70.33,
+            "R@5": 87.85,
+            "gap_r5_r1": 17.52,
+            "mAP@50": 78.31,
+            "TSR": 9.47,
+            "intra_cluster_R@1": 83.22,
+            "intra_cluster_n": 10092
+          },
+          "easy": {
+            "n": 0,
+            "R@1": 0.0,
+            "R@5": 0.0,
+            "gap_r5_r1": 0.0,
+            "mAP@50": 0.0,
+            "TSR": 0.0
+          },
+          "type_ar": {
+            "n": 4836,
+            "R@1": 77.15,
+            "R@5": 93.67,
+            "gap_r5_r1": 16.52,
+            "mAP@50": 84.46,
+            "TSR": 10.59,
+            "intra_cluster_R@1": 85.75,
+            "intra_cluster_n": 4836
+          },
+          "type_scale": {
+            "n": 3446,
+            "R@1": 57.34,
+            "R@5": 84.59,
+            "gap_r5_r1": 27.25,
+            "mAP@50": 69.73,
+            "TSR": 18.2,
+            "intra_cluster_R@1": 72.58,
+            "intra_cluster_n": 3446
+          },
+          "type_microtext": {
+            "n": 759,
+            "R@1": 68.51,
+            "R@5": 89.46,
+            "gap_r5_r1": 20.95,
+            "mAP@50": 77.92,
+            "TSR": 16.07,
+            "intra_cluster_R@1": 77.21,
+            "intra_cluster_n": 759
+          }
+        },
+        "unseen_twin_full_gal": {
+          "overall": {
+            "n": 13922,
+            "R@1": 65.85,
+            "R@5": 85.94,
+            "gap_r5_r1": 20.08,
+            "mAP@50": 74.96,
+            "TSR": 10.03,
+            "intra_cluster_R@1": 81.34,
+            "intra_cluster_n": 13922,
+            "macro_R@1": 66.65
+          },
+          "volume": {
+            "n": 6303,
+            "R@1": 64.18,
+            "R@5": 86.01,
+            "gap_r5_r1": 21.83,
+            "mAP@50": 74.15,
+            "TSR": 12.72,
+            "intra_cluster_R@1": 78.87,
+            "intra_cluster_n": 6303
+          },
+          "flavor": {
+            "n": 7619,
+            "R@1": 67.24,
+            "R@5": 85.88,
+            "gap_r5_r1": 18.64,
+            "mAP@50": 75.63,
+            "TSR": 7.8,
+            "intra_cluster_R@1": 83.38,
+            "intra_cluster_n": 7619
+          },
+          "easy": {
+            "n": 0,
+            "R@1": 0.0,
+            "R@5": 0.0,
+            "gap_r5_r1": 0.0,
+            "mAP@50": 0.0,
+            "TSR": 0.0
+          },
+          "type_ar": {
+            "n": 3374,
+            "R@1": 71.87,
+            "R@5": 89.89,
+            "gap_r5_r1": 18.02,
+            "mAP@50": 80.21,
+            "TSR": 10.23,
+            "intra_cluster_R@1": 83.79,
+            "intra_cluster_n": 3374
+          },
+          "type_scale": {
+            "n": 2447,
+            "R@1": 55.82,
+            "R@5": 81.73,
+            "gap_r5_r1": 25.91,
+            "mAP@50": 67.44,
+            "TSR": 15.45,
+            "intra_cluster_R@1": 73.44,
+            "intra_cluster_n": 2447
+          },
+          "type_microtext": {
+            "n": 482,
+            "R@1": 52.7,
+            "R@5": 80.5,
+            "gap_r5_r1": 27.8,
+            "mAP@50": 65.84,
+            "TSR": 16.39,
+            "intra_cluster_R@1": 71.99,
+            "intra_cluster_n": 482
+          }
+        },
+        "unseen_twin_split_gal": {
+          "overall": {
+            "n": 13922,
+            "R@1": 71.6,
+            "R@5": 89.53,
+            "gap_r5_r1": 17.94,
+            "mAP@50": 79.72,
+            "TSR": 12.33,
+            "intra_cluster_R@1": 81.34,
+            "intra_cluster_n": 13922,
+            "macro_R@1": 71.5
+          },
+          "volume": {
+            "n": 6303,
+            "R@1": 70.3,
+            "R@5": 90.15,
+            "gap_r5_r1": 19.85,
+            "mAP@50": 79.29,
+            "TSR": 15.41,
+            "intra_cluster_R@1": 78.87,
+            "intra_cluster_n": 6303
+          },
+          "flavor": {
+            "n": 7619,
+            "R@1": 72.67,
+            "R@5": 89.03,
+            "gap_r5_r1": 16.35,
+            "mAP@50": 80.08,
+            "TSR": 9.78,
+            "intra_cluster_R@1": 83.38,
+            "intra_cluster_n": 7619
+          },
+          "easy": {
+            "n": 0,
+            "R@1": 0.0,
+            "R@5": 0.0,
+            "gap_r5_r1": 0.0,
+            "mAP@50": 0.0,
+            "TSR": 0.0
+          },
+          "type_ar": {
+            "n": 3374,
+            "R@1": 77.5,
+            "R@5": 93.75,
+            "gap_r5_r1": 16.24,
+            "mAP@50": 84.85,
+            "TSR": 12.33,
+            "intra_cluster_R@1": 83.79,
+            "intra_cluster_n": 3374
+          },
+          "type_scale": {
+            "n": 2447,
+            "R@1": 61.71,
+            "R@5": 85.17,
+            "gap_r5_r1": 23.46,
+            "mAP@50": 72.3,
+            "TSR": 18.39,
+            "intra_cluster_R@1": 73.44,
+            "intra_cluster_n": 2447
+          },
+          "type_microtext": {
+            "n": 482,
+            "R@1": 63.49,
+            "R@5": 90.25,
+            "gap_r5_r1": 26.76,
+            "mAP@50": 75.93,
+            "TSR": 21.78,
+            "intra_cluster_R@1": 71.99,
+            "intra_cluster_n": 482
+          }
+        },
+        "one_shot_coldstart": {
+          "overall": {
+            "n": 38718,
+            "R@1": 70.32,
+            "R@5": 87.27,
+            "gap_r5_r1": 16.95,
+            "mAP@50": 77.95,
+            "TSR": 3.75,
+            "intra_cluster_R@1": 81.34,
+            "intra_cluster_n": 13922,
+            "macro_R@1": 70.77
+          },
+          "volume": {
+            "n": 6303,
+            "R@1": 65.87,
+            "R@5": 86.74,
+            "gap_r5_r1": 20.86,
+            "mAP@50": 75.33,
+            "TSR": 12.9,
+            "intra_cluster_R@1": 78.87,
+            "intra_cluster_n": 6303
+          },
+          "flavor": {
+            "n": 7619,
+            "R@1": 68.72,
+            "R@5": 87.02,
+            "gap_r5_r1": 18.3,
+            "mAP@50": 76.91,
+            "TSR": 8.37,
+            "intra_cluster_R@1": 83.38,
+            "intra_cluster_n": 7619
+          },
+          "easy": {
+            "n": 24796,
+            "R@1": 71.94,
+            "R@5": 87.49,
+            "gap_r5_r1": 15.54,
+            "mAP@50": 78.93,
+            "TSR": 0.0
+          },
+          "type_ar": {
+            "n": 3374,
+            "R@1": 72.73,
+            "R@5": 90.16,
+            "gap_r5_r1": 17.43,
+            "mAP@50": 80.77,
+            "TSR": 10.28,
+            "intra_cluster_R@1": 83.79,
+            "intra_cluster_n": 3374
+          },
+          "type_scale": {
+            "n": 2447,
+            "R@1": 58.85,
+            "R@5": 82.67,
+            "gap_r5_r1": 23.83,
+            "mAP@50": 69.43,
+            "TSR": 15.77,
+            "intra_cluster_R@1": 73.44,
+            "intra_cluster_n": 2447
+          },
+          "type_microtext": {
+            "n": 482,
+            "R@1": 53.53,
+            "R@5": 83.4,
+            "gap_r5_r1": 29.88,
+            "mAP@50": 67.16,
+            "TSR": 16.6,
+            "intra_cluster_R@1": 71.99,
+            "intra_cluster_n": 482
+          }
+        },
+        "severe_degradation": {
+          "overall": {
+            "n": 5808,
+            "R@1": 66.44,
+            "R@5": 84.4,
+            "gap_r5_r1": 17.96,
+            "mAP@50": 74.55,
+            "TSR": 5.49,
+            "intra_cluster_R@1": 75.74,
+            "intra_cluster_n": 2436,
+            "macro_R@1": 65.8
+          },
+          "volume": {
+            "n": 921,
+            "R@1": 59.28,
+            "R@5": 82.95,
+            "gap_r5_r1": 23.67,
+            "mAP@50": 69.92,
+            "TSR": 15.96,
+            "intra_cluster_R@1": 74.05,
+            "intra_cluster_n": 921
+          },
+          "flavor": {
+            "n": 1515,
+            "R@1": 60.86,
+            "R@5": 82.71,
+            "gap_r5_r1": 21.85,
+            "mAP@50": 70.39,
+            "TSR": 11.35,
+            "intra_cluster_R@1": 76.77,
+            "intra_cluster_n": 1515
+          },
+          "easy": {
+            "n": 3372,
+            "R@1": 70.91,
+            "R@5": 85.56,
+            "gap_r5_r1": 14.65,
+            "mAP@50": 77.69,
+            "TSR": 0.0
+          },
+          "type_ar": {
+            "n": 376,
+            "R@1": 71.01,
+            "R@5": 87.77,
+            "gap_r5_r1": 16.76,
+            "mAP@50": 78.81,
+            "TSR": 14.1,
+            "intra_cluster_R@1": 80.85,
+            "intra_cluster_n": 376
+          },
+          "type_scale": {
+            "n": 473,
+            "R@1": 53.91,
+            "R@5": 81.18,
+            "gap_r5_r1": 27.27,
+            "mAP@50": 66.01,
+            "TSR": 16.7,
+            "intra_cluster_R@1": 70.82,
+            "intra_cluster_n": 473
+          },
+          "type_microtext": {
+            "n": 72,
+            "R@1": 33.33,
+            "R@5": 69.44,
+            "gap_r5_r1": 36.11,
+            "mAP@50": 49.15,
+            "TSR": 20.83,
+            "intra_cluster_R@1": 59.72,
+            "intra_cluster_n": 72
+          }
+        }
+      }
+    },
+    "elapsed_sec": 52.7
+  },
+  "total_eval_sec": 53.1
+}

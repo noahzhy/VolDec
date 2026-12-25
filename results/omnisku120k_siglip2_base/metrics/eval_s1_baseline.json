@@ -1,0 +1,1249 @@
+{
+  "meta": {
+    "backbone": "/datadrive/haoyu/VolDec/models/siglip2-base-patch16-384",
+    "stage1_ckpt": "/datadrive/haoyu/VolDec/results/omnisku120k_siglip2_base/checkpoints/s1_baseline/stage1_best.pt",
+    "tight_crop_catalog": false,
+    "tight_crop_pad_frac": 0.03,
+    "n_full_catalog": 56516
+  },
+  "zeroshot": {
+    "val_seen": {
+      "overall": {
+        "n": 97327,
+        "R@1": 56.16,
+        "R@5": 76.2,
+        "TSR": 7.88
+      },
+      "easy": {
+        "n": 48199,
+        "R@1": 61.9,
+        "R@5": 75.13,
+        "TSR": 0.0
+      },
+      "volume": {
+        "n": 29723,
+        "R@1": 47.15,
+        "R@5": 75.93,
+        "TSR": 18.36
+      },
+      "flavor": {
+        "n": 19405,
+        "R@1": 55.7,
+        "R@5": 79.28,
+        "TSR": 11.4
+      },
+      "type_ar": {
+        "n": 21556,
+        "R@1": 45.21,
+        "R@5": 74.66,
+        "TSR": 19.6
+      },
+      "type_scale": {
+        "n": 6154,
+        "R@1": 51.61,
+        "R@5": 79.48,
+        "TSR": 16.72
+      },
+      "type_microtext": {
+        "n": 2013,
+        "R@1": 54.25,
+        "R@5": 78.69,
+        "TSR": 10.08
+      }
+    },
+    "test_unseen_full_gal": {
+      "overall": {
+        "n": 5497,
+        "R@1": 52.72,
+        "R@5": 80.19,
+        "TSR": 14.01
+      },
+      "easy": {
+        "n": 0,
+        "R@1": 0.0,
+        "R@5": 0.0,
+        "TSR": 0.0
+      },
+      "volume": {
+        "n": 3245,
+        "R@1": 49.24,
+        "R@5": 79.32,
+        "TSR": 16.49
+      },
+      "flavor": {
+        "n": 2252,
+        "R@1": 57.73,
+        "R@5": 81.44,
+        "TSR": 10.44
+      },
+      "type_ar": {
+        "n": 2240,
+        "R@1": 47.72,
+        "R@5": 78.17,
+        "TSR": 17.54
+      },
+      "type_scale": {
+        "n": 738,
+        "R@1": 52.3,
+        "R@5": 81.71,
+        "TSR": 13.82
+      },
+      "type_microtext": {
+        "n": 267,
+        "R@1": 53.56,
+        "R@5": 82.4,
+        "TSR": 14.98
+      }
+    },
+    "test_unseen_split_gal": {
+      "overall": {
+        "n": 5497,
+        "R@1": 67.78,
+        "R@5": 93.23,
+        "TSR": 22.01
+      },
+      "easy": {
+        "n": 0,
+        "R@1": 0.0,
+        "R@5": 0.0,
+        "TSR": 0.0
+      },
+      "volume": {
+        "n": 3245,
+        "R@1": 64.19,
+        "R@5": 92.79,
+        "TSR": 26.01
+      },
+      "flavor": {
+        "n": 2252,
+        "R@1": 72.96,
+        "R@5": 93.87,
+        "TSR": 16.25
+      },
+      "type_ar": {
+        "n": 2240,
+        "R@1": 62.37,
+        "R@5": 92.05,
+        "TSR": 28.12
+      },
+      "type_scale": {
+        "n": 738,
+        "R@1": 68.43,
+        "R@5": 94.17,
+        "TSR": 21.82
+      },
+      "type_microtext": {
+        "n": 267,
+        "R@1": 67.79,
+        "R@5": 95.13,
+        "TSR": 19.85
+      }
+    },
+    "test_coldstart_full_gal": {
+      "overall": {
+        "n": 5385,
+        "R@1": 55.21,
+        "R@5": 76.32,
+        "TSR": 7.78
+      },
+      "easy": {
+        "n": 2632,
+        "R@1": 61.13,
+        "R@5": 75.19,
+        "TSR": 0.0
+      },
+      "volume": {
+        "n": 1632,
+        "R@1": 46.02,
+        "R@5": 77.02,
+        "TSR": 18.63
+      },
+      "flavor": {
+        "n": 1121,
+        "R@1": 54.68,
+        "R@5": 77.97,
+        "TSR": 10.26
+      },
+      "type_ar": {
+        "n": 1228,
+        "R@1": 44.38,
+        "R@5": 76.22,
+        "TSR": 19.71
+      },
+      "type_scale": {
+        "n": 322,
+        "R@1": 48.45,
+        "R@5": 77.64,
+        "TSR": 15.53
+      },
+      "type_microtext": {
+        "n": 82,
+        "R@1": 60.98,
+        "R@5": 86.59,
+        "TSR": 14.63
+      }
+    },
+    "test_coldstart_split_gal": {
+      "overall": {
+        "n": 5385,
+        "R@1": 72.59,
+        "R@5": 90.27,
+        "TSR": 12.91
+      },
+      "easy": {
+        "n": 2632,
+        "R@1": 80.17,
+        "R@5": 88.3,
+        "TSR": 0.0
+      },
+      "volume": {
+        "n": 1632,
+        "R@1": 61.95,
+        "R@5": 92.59,
+        "TSR": 30.88
+      },
+      "flavor": {
+        "n": 1121,
+        "R@1": 70.29,
+        "R@5": 91.53,
+        "TSR": 17.04
+      },
+      "type_ar": {
+        "n": 1228,
+        "R@1": 59.85,
+        "R@5": 92.18,
+        "TSR": 33.71
+      },
+      "type_scale": {
+        "n": 322,
+        "R@1": 67.39,
+        "R@5": 93.48,
+        "TSR": 22.98
+      },
+      "type_microtext": {
+        "n": 82,
+        "R@1": 71.95,
+        "R@5": 95.12,
+        "TSR": 19.51
+      }
+    },
+    "test_1shot_full_gal": {
+      "overall": {
+        "n": 2690,
+        "R@1": 78.59,
+        "R@5": 93.61,
+        "TSR": 12.23
+      },
+      "easy": {
+        "n": 1314,
+        "R@1": 88.81,
+        "R@5": 93.68,
+        "TSR": 0.0
+      },
+      "volume": {
+        "n": 816,
+        "R@1": 65.32,
+        "R@5": 92.52,
+        "TSR": 27.82
+      },
+      "flavor": {
+        "n": 560,
+        "R@1": 73.93,
+        "R@5": 95.0,
+        "TSR": 18.21
+      },
+      "type_ar": {
+        "n": 614,
+        "R@1": 62.38,
+        "R@5": 91.04,
+        "TSR": 30.62
+      },
+      "type_scale": {
+        "n": 161,
+        "R@1": 72.67,
+        "R@5": 96.89,
+        "TSR": 19.25
+      },
+      "type_microtext": {
+        "n": 41,
+        "R@1": 80.49,
+        "R@5": 97.56,
+        "TSR": 19.51
+      }
+    },
+    "test_1shot_split_gal": {
+      "overall": {
+        "n": 2690,
+        "R@1": 79.85,
+        "R@5": 94.98,
+        "TSR": 12.64
+      },
+      "easy": {
+        "n": 1314,
+        "R@1": 90.18,
+        "R@5": 94.67,
+        "TSR": 0.0
+      },
+      "volume": {
+        "n": 816,
+        "R@1": 66.54,
+        "R@5": 94.61,
+        "TSR": 28.8
+      },
+      "flavor": {
+        "n": 560,
+        "R@1": 75.0,
+        "R@5": 96.25,
+        "TSR": 18.75
+      },
+      "type_ar": {
+        "n": 614,
+        "R@1": 63.36,
+        "R@5": 93.65,
+        "TSR": 31.92
+      },
+      "type_scale": {
+        "n": 161,
+        "R@1": 75.16,
+        "R@5": 97.52,
+        "TSR": 19.25
+      },
+      "type_microtext": {
+        "n": 41,
+        "R@1": 80.49,
+        "R@5": 97.56,
+        "TSR": 19.51
+      }
+    }
+  },
+  "stage1": {
+    "val_seen": {
+      "overall": {
+        "n": 97327,
+        "R@1": 91.97,
+        "R@5": 99.24,
+        "TSR": 2.64
+      },
+      "easy": {
+        "n": 48199,
+        "R@1": 94.45,
+        "R@5": 99.07,
+        "TSR": 0.0
+      },
+      "volume": {
+        "n": 29723,
+        "R@1": 87.75,
+        "R@5": 99.29,
+        "TSR": 6.2
+      },
+      "flavor": {
+        "n": 19405,
+        "R@1": 92.24,
+        "R@5": 99.55,
+        "TSR": 3.72
+      },
+      "type_ar": {
+        "n": 21556,
+        "R@1": 87.5,
+        "R@5": 99.18,
+        "TSR": 6.17
+      },
+      "type_scale": {
+        "n": 6154,
+        "R@1": 87.65,
+        "R@5": 99.53,
+        "TSR": 7.12
+      },
+      "type_microtext": {
+        "n": 2013,
+        "R@1": 90.76,
+        "R@5": 99.75,
+        "TSR": 3.83
+      }
+    },
+    "test_unseen_full_gal": {
+      "overall": {
+        "n": 5497,
+        "R@1": 84.03,
+        "R@5": 97.65,
+        "TSR": 6.49
+      },
+      "easy": {
+        "n": 0,
+        "R@1": 0.0,
+        "R@5": 0.0,
+        "TSR": 0.0
+      },
+      "volume": {
+        "n": 3245,
+        "R@1": 82.53,
+        "R@5": 97.47,
+        "TSR": 7.27
+      },
+      "flavor": {
+        "n": 2252,
+        "R@1": 86.19,
+        "R@5": 97.91,
+        "TSR": 5.37
+      },
+      "type_ar": {
+        "n": 2240,
+        "R@1": 82.81,
+        "R@5": 97.77,
+        "TSR": 6.61
+      },
+      "type_scale": {
+        "n": 738,
+        "R@1": 81.98,
+        "R@5": 97.97,
+        "TSR": 8.94
+      },
+      "type_microtext": {
+        "n": 267,
+        "R@1": 81.65,
+        "R@5": 93.63,
+        "TSR": 8.24
+      }
+    },
+    "test_unseen_split_gal": {
+      "overall": {
+        "n": 5497,
+        "R@1": 90.78,
+        "R@5": 99.55,
+        "TSR": 7.64
+      },
+      "easy": {
+        "n": 0,
+        "R@1": 0.0,
+        "R@5": 0.0,
+        "TSR": 0.0
+      },
+      "volume": {
+        "n": 3245,
+        "R@1": 89.61,
+        "R@5": 99.35,
+        "TSR": 8.57
+      },
+      "flavor": {
+        "n": 2252,
+        "R@1": 92.45,
+        "R@5": 99.82,
+        "TSR": 6.31
+      },
+      "type_ar": {
+        "n": 2240,
+        "R@1": 90.4,
+        "R@5": 99.24,
+        "TSR": 7.9
+      },
+      "type_scale": {
+        "n": 738,
+        "R@1": 88.21,
+        "R@5": 99.86,
+        "TSR": 10.16
+      },
+      "type_microtext": {
+        "n": 267,
+        "R@1": 86.89,
+        "R@5": 98.88,
+        "TSR": 9.74
+      }
+    },
+    "test_coldstart_full_gal": {
+      "overall": {
+        "n": 5385,
+        "R@1": 85.35,
+        "R@5": 96.43,
+        "TSR": 3.49
+      },
+      "easy": {
+        "n": 2632,
+        "R@1": 88.15,
+        "R@5": 95.17,
+        "TSR": 0.0
+      },
+      "volume": {
+        "n": 1632,
+        "R@1": 80.27,
+        "R@5": 98.22,
+        "TSR": 8.52
+      },
+      "flavor": {
+        "n": 1121,
+        "R@1": 86.17,
+        "R@5": 96.79,
+        "TSR": 4.37
+      },
+      "type_ar": {
+        "n": 1228,
+        "R@1": 80.21,
+        "R@5": 98.21,
+        "TSR": 8.31
+      },
+      "type_scale": {
+        "n": 322,
+        "R@1": 78.57,
+        "R@5": 98.14,
+        "TSR": 9.01
+      },
+      "type_microtext": {
+        "n": 82,
+        "R@1": 87.8,
+        "R@5": 98.78,
+        "TSR": 9.76
+      }
+    },
+    "test_coldstart_split_gal": {
+      "overall": {
+        "n": 5385,
+        "R@1": 93.33,
+        "R@5": 99.03,
+        "TSR": 4.12
+      },
+      "easy": {
+        "n": 2632,
+        "R@1": 96.12,
+        "R@5": 98.33,
+        "TSR": 0.0
+      },
+      "volume": {
+        "n": 1632,
+        "R@1": 89.4,
+        "R@5": 100.0,
+        "TSR": 9.99
+      },
+      "flavor": {
+        "n": 1121,
+        "R@1": 92.51,
+        "R@5": 99.29,
+        "TSR": 5.26
+      },
+      "type_ar": {
+        "n": 1228,
+        "R@1": 89.25,
+        "R@5": 100.0,
+        "TSR": 10.02
+      },
+      "type_scale": {
+        "n": 322,
+        "R@1": 90.06,
+        "R@5": 100.0,
+        "TSR": 9.63
+      },
+      "type_microtext": {
+        "n": 82,
+        "R@1": 89.02,
+        "R@5": 100.0,
+        "TSR": 10.98
+      }
+    },
+    "test_1shot_full_gal": {
+      "overall": {
+        "n": 2690,
+        "R@1": 92.38,
+        "R@5": 98.51,
+        "TSR": 2.86
+      },
+      "easy": {
+        "n": 1314,
+        "R@1": 95.13,
+        "R@5": 98.17,
+        "TSR": 0.0
+      },
+      "volume": {
+        "n": 816,
+        "R@1": 87.99,
+        "R@5": 98.77,
+        "TSR": 6.74
+      },
+      "flavor": {
+        "n": 560,
+        "R@1": 92.32,
+        "R@5": 98.93,
+        "TSR": 3.93
+      },
+      "type_ar": {
+        "n": 614,
+        "R@1": 87.46,
+        "R@5": 98.53,
+        "TSR": 6.68
+      },
+      "type_scale": {
+        "n": 161,
+        "R@1": 89.44,
+        "R@5": 100.0,
+        "TSR": 6.83
+      },
+      "type_microtext": {
+        "n": 41,
+        "R@1": 90.24,
+        "R@5": 97.56,
+        "TSR": 7.32
+      }
+    },
+    "test_1shot_split_gal": {
+      "overall": {
+        "n": 2690,
+        "R@1": 95.76,
+        "R@5": 99.59,
+        "TSR": 3.31
+      },
+      "easy": {
+        "n": 1314,
+        "R@1": 98.48,
+        "R@5": 99.39,
+        "TSR": 0.0
+      },
+      "volume": {
+        "n": 816,
+        "R@1": 92.16,
+        "R@5": 99.88,
+        "TSR": 7.72
+      },
+      "flavor": {
+        "n": 560,
+        "R@1": 94.64,
+        "R@5": 99.64,
+        "TSR": 4.64
+      },
+      "type_ar": {
+        "n": 614,
+        "R@1": 92.02,
+        "R@5": 99.84,
+        "TSR": 7.82
+      },
+      "type_scale": {
+        "n": 161,
+        "R@1": 93.17,
+        "R@5": 100.0,
+        "TSR": 6.83
+      },
+      "type_microtext": {
+        "n": 41,
+        "R@1": 90.24,
+        "R@5": 100.0,
+        "TSR": 9.76
+      }
+    }
+  },
+  "stage2": {},
+  "error_attribution_raw": {
+    "test_unseen_full_gal": {
+      "n_queries": 5497,
+      "n_correct": 4619,
+      "n_errors": 878,
+      "r1_pct": 84.03,
+      "err_pct": 15.97,
+      "intra_cluster_twin": {
+        "count": 357,
+        "pct_of_queries": 6.49,
+        "pct_of_errors": 40.66
+      },
+      "seen_series_leaked_sibling": {
+        "count": 389,
+        "pct_of_queries": 7.08,
+        "pct_of_errors": 44.31,
+        "strict_title_j50_count": 292,
+        "brand_or_vis_count": 97
+      },
+      "unrelated_cross_series": {
+        "count": 132,
+        "pct_of_queries": 2.4,
+        "pct_of_errors": 15.03,
+        "hitting_train_count": 70,
+        "hitting_other_test_count": 62
+      },
+      "top_leaked_siblings": [
+        {
+          "train_sku_id": "4343917",
+          "train_title": "ORAL-B FRESH CLEAN MANUAL TOOTHBRUSH PAPER BOX 6 CT (SOFT)",
+          "train_cluster_id": "c1091182",
+          "example_q_sku_id": "1091207",
+          "example_q_title": "ORAL-B HEALTHY CLEAN MANUAL TOOTHBRUSH PAPER BOX 6 CT(MEDIUM)",
+          "example_q_subtype": "type_ar",
+          "title_jaccard": 0.6,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.7177,
+          "q_to_pred_sim": 0.6511,
+          "q_to_gt_sim": 0.5515,
+          "hit_count": 3
+        },
+        {
+          "train_sku_id": "4389567",
+          "train_title": "THE SEAWEED BATH SHAMPOO UNSCENTED SHAMPOO PLASTIC BOTTLE 12 FL OZ",
+          "train_cluster_id": "c4389567",
+          "example_q_sku_id": "4389569",
+          "example_q_title": "THE SEAWEED BATH SHAMPOO LAVENDER SHAMPOO PLASTIC BOTTLE 12 FL OZ",
+          "example_q_subtype": "flavor",
+          "title_jaccard": 0.75,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.4461,
+          "q_to_pred_sim": 0.7385,
+          "q_to_gt_sim": 0.533,
+          "hit_count": 3
+        },
+        {
+          "train_sku_id": "4334429",
+          "train_title": "TAMPAX RADIANT TAMPONS UNSCENTED FEMININE PROTECTION PAPER BOX 28 CT(REGULAR)",
+          "train_cluster_id": "c4334429",
+          "example_q_sku_id": "4338795",
+          "example_q_title": "TAMPAX RADIANT TAMPONS UNSCENTED FEMININE PROTECTION PAPER BOX 26 CT(12 LIGHT + 14 REGULAR)",
+          "example_q_subtype": "type_ar",
+          "title_jaccard": 0.9,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.7387,
+          "q_to_pred_sim": 0.7636,
+          "q_to_gt_sim": 0.7106,
+          "hit_count": 3
+        },
+        {
+          "train_sku_id": "4457215",
+          "train_title": "捆绑装_舒肤佳排浊红石榴香皂盒装100g*1|舒肤佳排浊山茶花香皂盒装100g*1|舒肤佳乌木玫瑰香皂盒装100g*1_盒装3块",
+          "train_cluster_id": "c4457215",
+          "example_q_sku_id": "4450525",
+          "example_q_title": "舒肤佳排浊香皂山茶花盒装100g*3块",
+          "example_q_subtype": "type_ar",
+          "title_jaccard": 0.591,
+          "same_brand_tok": false,
+          "cat_to_cat_sim": 0.685,
+          "q_to_pred_sim": 0.6896,
+          "q_to_gt_sim": 0.6882,
+          "hit_count": 3
+        },
+        {
+          "train_sku_id": "4334787",
+          "train_title": "BOUNCE DRYER SHEETS FREE & GENTLE FABRIC ENHANCER PAPER BOX 120 CT",
+          "train_cluster_id": "c1071890",
+          "example_q_sku_id": "4397016",
+          "example_q_title": "BOUNCE DRYER SHEETS FREE & GENTLE FABRIC ENHANCER PAPER BOX 120 CT SHEETS-120 CT",
+          "example_q_subtype": "type_ar",
+          "title_jaccard": 1.0,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.9022,
+          "q_to_pred_sim": 0.8957,
+          "q_to_gt_sim": 0.8138,
+          "hit_count": 3
+        },
+        {
+          "train_sku_id": "4356175",
+          "train_title": "MEIJER CLEAR FIBER POWDER SUGAR FREE TOTAL PROBIOTICS PLASTIC CAN 125 CT(17.6 OZ)",
+          "train_cluster_id": "c4356175",
+          "example_q_sku_id": "4356302",
+          "example_q_title": "MEIJER CLEAR FIBER POWERDER SUGAR FREE TOTAL PROBIOTICS PLASTIC BOTTLE 90 CT(12.7 OZ)",
+          "example_q_subtype": "type_ar",
+          "title_jaccard": 0.667,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.4908,
+          "q_to_pred_sim": 0.7688,
+          "q_to_gt_sim": 0.6417,
+          "hit_count": 2
+        },
+        {
+          "train_sku_id": "4664914",
+          "train_title": "黑金_26FWC_三角台卡",
+          "train_cluster_id": "c4664914",
+          "example_q_sku_id": "4664390",
+          "example_q_title": "黑金_26FWC_台卡_非UTC",
+          "example_q_subtype": "flavor",
+          "title_jaccard": 0.556,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.7691,
+          "q_to_pred_sim": 0.7959,
+          "q_to_gt_sim": 0.7408,
+          "hit_count": 2
+        },
+        {
+          "train_sku_id": "4663261",
+          "train_title": "GAIN PLUS OXI LAUNDRY DETERGENT MOONLIGHT BREEZE LAUNDRY CARE PLASTIC BUCKET 99 FL OZ(75 LOADS)",
+          "train_cluster_id": "c4386192",
+          "example_q_sku_id": "4679460",
+          "example_q_title": "GAIN ULTRA CONCENTRATED PLUS DETERGENT HE MOONLIGHT BREEZE LAUNDRY CARE PLASTIC BUCKET 182 FL OZ(148 MEDIUM LOADS)",
+          "example_q_subtype": "type_microtext",
+          "title_jaccard": 0.667,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.6096,
+          "q_to_pred_sim": 0.8131,
+          "q_to_gt_sim": 0.6992,
+          "hit_count": 2
+        },
+        {
+          "train_sku_id": "4427980",
+          "train_title": "多包装_哈尔滨BBOSS大富豪雪白啤酒玻璃瓶500ml*12_纸箱",
+          "train_cluster_id": "c4427980",
+          "example_q_sku_id": "1102020",
+          "example_q_title": "哈尔滨BBOSS大富豪雪白啤酒高罐500ml",
+          "example_q_subtype": "flavor",
+          "title_jaccard": 0.524,
+          "same_brand_tok": false,
+          "cat_to_cat_sim": 0.4139,
+          "q_to_pred_sim": 0.5771,
+          "q_to_gt_sim": 0.4455,
+          "hit_count": 2
+        },
+        {
+          "train_sku_id": "4423950",
+          "train_title": "DOWNY UNSTOPABLES FUSIONS 2 IN 1 IN WASH SCENT BOOSTER TWILIGHT + JASMINE FE PLASTIC BOTTLE 21.1 OZ BEADS-598 G",
+          "train_cluster_id": "c4423950",
+          "example_q_sku_id": "4422682",
+          "example_q_title": "DOWNY UNSTOPABLES FUSIONS 2 IN 1 IN-WASH SCENT BOOSTER TWILIGHT + JASMINE FABRIC ENHANCER PLASTIC BOTTLE 21.1 OZ",
+          "example_q_subtype": "type_ar",
+          "title_jaccard": 0.733,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.9143,
+          "q_to_pred_sim": 0.6998,
+          "q_to_gt_sim": 0.6874,
+          "hit_count": 2
+        },
+        {
+          "train_sku_id": "4449224",
+          "train_title": "CUTTER SPORT INSECT REPELLENT SWEAT RESISTANT REFRESHING CLEAN SCENT REPELLENTS IRON BOTTLE 6 OZ",
+          "train_cluster_id": "c4449224",
+          "example_q_sku_id": "4449227",
+          "example_q_title": "CUTTER INSECT REPELLENT REPELS BITING INSECTS FOR HOURS UNSCENTED REPELLENTS IRON BOTTLE 11 OZ",
+          "example_q_subtype": "type_ar",
+          "title_jaccard": 0.333,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.6655,
+          "q_to_pred_sim": 0.6709,
+          "q_to_gt_sim": 0.5369,
+          "hit_count": 2
+        },
+        {
+          "train_sku_id": "4408863",
+          "train_title": "OLAY RETINOL HYDRATING BODY WASH PERSONAL CLEANSING PLASTIC BOTTLE 20 FL OZ",
+          "train_cluster_id": "c4381432",
+          "example_q_sku_id": "4386390",
+          "example_q_title": "OLAY HYDRATING BODY WASH COLLAGEN PEPTIDE PERSONAL CLEANSING PLASTIC BOTTLE 20 FL OZ",
+          "example_q_subtype": "type_microtext",
+          "title_jaccard": 0.727,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.5162,
+          "q_to_pred_sim": 0.6152,
+          "q_to_gt_sim": 0.5538,
+          "hit_count": 2
+        },
+        {
+          "train_sku_id": "1068381",
+          "train_title": "COLGATE ZIG ZAG DEEP CLEAN MANUAL TOOTHBRUSH PLASTIC BOX 1 CT(MEDIUM)",
+          "train_cluster_id": "c1068381",
+          "example_q_sku_id": "1072589",
+          "example_q_title": "COLGATE ZIG ZAG DEEP CLEAN MANUAL TOOTHBRUSH PLASTIC BOX 1 CT(SOFT)",
+          "example_q_subtype": "type_ar",
+          "title_jaccard": 0.818,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.8048,
+          "q_to_pred_sim": 0.538,
+          "q_to_gt_sim": 0.4965,
+          "hit_count": 2
+        },
+        {
+          "train_sku_id": "4427692",
+          "train_title": "Goose Island鹅岛IPA印度淡色艾尔啤酒酒花柑橘风味玻璃瓶355ml",
+          "train_cluster_id": "c4427692",
+          "example_q_sku_id": "1102060",
+          "example_q_title": "Goose Island鹅岛IPA印度淡色艾尔啤酒酒花柑橘风味高罐500ml",
+          "example_q_subtype": "type_ar",
+          "title_jaccard": 0.783,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.4662,
+          "q_to_pred_sim": 0.6134,
+          "q_to_gt_sim": 0.5665,
+          "hit_count": 2
+        },
+        {
+          "train_sku_id": "1151192",
+          "train_title": "BURT'S BEES TRULY GLOWING GEL CREAM FACIAL MOISTURIZER TRADITIONAL PAPER BOX 1.8 OZ",
+          "train_cluster_id": "c1151192",
+          "example_q_sku_id": "1151190",
+          "example_q_title": "BURT'S BEES HYDRATING NIGHT CREAM FACIAL MOISTURIZER TRADITIONAL PAPER BOX 1.8 OZ",
+          "example_q_subtype": "type_ar",
+          "title_jaccard": 0.615,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.4161,
+          "q_to_pred_sim": 0.5621,
+          "q_to_gt_sim": 0.5032,
+          "hit_count": 2
+        },
+        {
+          "train_sku_id": "4451932",
+          "train_title": "PLANTES & PARFUMS FLEUR PARFUMEE AMBRE INTENSE AIR CARE PAPER BOX 3.5 FL OZ -100 ML",
+          "train_cluster_id": "c4451932",
+          "example_q_sku_id": "4451930",
+          "example_q_title": "PLANTES & PARFUMS BOUQUET PARFUME LEMON MERINGUE AIR CARE PAPER BOX 3.5 FL OZ -100 ML",
+          "example_q_subtype": "flavor",
+          "title_jaccard": 0.429,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.6335,
+          "q_to_pred_sim": 0.5619,
+          "q_to_gt_sim": 0.4716,
+          "hit_count": 2
+        },
+        {
+          "train_sku_id": "4396677",
+          "train_title": "DOWNY ULTRA FABRIC CONDTIONER FREE & GENTLE FABRIC ENHANCER PLASTIC BUCKET 140 FL OZ(190 LOADS) LFE-4.16 L",
+          "train_cluster_id": "c4344374",
+          "example_q_sku_id": "4420401",
+          "example_q_title": "DOWNY SOFT FABRIC SOFTENER FREE & GENTLE FABRIC ENHANCER PLASTIC BUCKET 150 FL OZ(257 LOADS)",
+          "example_q_subtype": "type_scale",
+          "title_jaccard": 0.615,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.7126,
+          "q_to_pred_sim": 0.8657,
+          "q_to_gt_sim": 0.6134,
+          "hit_count": 2
+        },
+        {
+          "train_sku_id": "4424410",
+          "train_title": "DOWNY UNSTOPABLES FUSIONS 2 IN 1 IN-WASH SCENT BOOSTER TWLIGHT + JASMINE FABRIC ENHANCER PLASTIC BOTTLE 16 OZ",
+          "train_cluster_id": "c4424410",
+          "example_q_sku_id": "4423948",
+          "example_q_title": "DOWNY UNSTOPABLES FUSIONS 2 IN 1 IN WASH SCENT BOOSTER TWILIGHT + JASMINE FE PLASTIC BOTTLE 16 OZ BEADS-453 G",
+          "example_q_subtype": "type_ar",
+          "title_jaccard": 0.625,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.6885,
+          "q_to_pred_sim": 0.7185,
+          "q_to_gt_sim": 0.6019,
+          "hit_count": 2
+        },
+        {
+          "train_sku_id": "4382024",
+          "train_title": "SCOTCH-BRITE HEAVY DUTY INDUSTRIAL SIZE SCOUR PADS ALL PURPOSE CLEANERS PAPER BOX 20 CT",
+          "train_cluster_id": "c4376816",
+          "example_q_sku_id": "4415193",
+          "example_q_title": "MULTI_SCOTCH-BRITE HEAVY DUTY INDUSTRIAL SIZE SCOUR PADS ALL PURPOSE CLEANERS 20 CT_PAPER BOX",
+          "example_q_subtype": "type_ar",
+          "title_jaccard": 0.929,
+          "same_brand_tok": false,
+          "cat_to_cat_sim": 0.9486,
+          "q_to_pred_sim": 0.7998,
+          "q_to_gt_sim": 0.7591,
+          "hit_count": 2
+        },
+        {
+          "train_sku_id": "4394579",
+          "train_title": "PHYSICIANS CHOICE ONCE DAILY PROBIOTIC WOMEN'S PROBIOTIC TOTAL PROBIOTICS PAPER BOX 30 CT",
+          "train_cluster_id": "c4394579",
+          "example_q_sku_id": "4411822",
+          "example_q_title": "PHYSICIAN'S CHOICE WOMEN'S PROBIOTIC 50 BILLION CAPSULES TOTAL PROBIOTICS PAPER BOX 20 CT",
+          "example_q_subtype": "type_scale",
+          "title_jaccard": 0.538,
+          "same_brand_tok": false,
+          "cat_to_cat_sim": 0.9122,
+          "q_to_pred_sim": 0.8829,
+          "q_to_gt_sim": 0.8666,
+          "hit_count": 2
+        }
+      ]
+    },
+    "test_coldstart_full_gal": {
+      "n_queries": 5385,
+      "n_correct": 4596,
+      "n_errors": 789,
+      "r1_pct": 85.35,
+      "err_pct": 14.65,
+      "intra_cluster_twin": {
+        "count": 188,
+        "pct_of_queries": 3.49,
+        "pct_of_errors": 23.83
+      },
+      "seen_series_leaked_sibling": {
+        "count": 408,
+        "pct_of_queries": 7.58,
+        "pct_of_errors": 51.71,
+        "strict_title_j50_count": 271,
+        "brand_or_vis_count": 137
+      },
+      "unrelated_cross_series": {
+        "count": 193,
+        "pct_of_queries": 3.58,
+        "pct_of_errors": 24.46,
+        "hitting_train_count": 145,
+        "hitting_other_test_count": 48
+      },
+      "top_leaked_siblings": [
+        {
+          "train_sku_id": "4433212",
+          "train_title": "Brand_Kurashi-rhythm",
+          "train_cluster_id": "c4433212",
+          "example_q_sku_id": "4437468",
+          "example_q_title": "Kurashi-rhythm_Wound",
+          "example_q_subtype": "easy",
+          "title_jaccard": 0.5,
+          "same_brand_tok": false,
+          "cat_to_cat_sim": 0.7351,
+          "q_to_pred_sim": 0.6666,
+          "q_to_gt_sim": 0.5457,
+          "hit_count": 3
+        },
+        {
+          "train_sku_id": "4682639",
+          "train_title": "LUMINANT TEXTURED TOOTHBRUSH MANUAL TOOTHBRUSH PLASTIC BOX 3 CT(SOFT)",
+          "train_cluster_id": "c4456948",
+          "example_q_sku_id": "4456946",
+          "example_q_title": "LUMINANT TOOTHBRUSHES MANUAL TOOTHBRUSH PAPER BOX 4 CT(SOFT)",
+          "example_q_subtype": "type_ar",
+          "title_jaccard": 0.556,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.4504,
+          "q_to_pred_sim": 0.5484,
+          "q_to_gt_sim": 0.4262,
+          "hit_count": 3
+        },
+        {
+          "train_sku_id": "1068643",
+          "train_title": "CREST CAVITY PROTECTION FLUORIDE ANTICAVITY TOOTHPASTE REGULAR PASTE DENTIFRICE PAPER BOX 2.9 OZ",
+          "train_cluster_id": "c1068643",
+          "example_q_sku_id": "1078791",
+          "example_q_title": "CREST FLUORIDE ANTICAVITY TOOTHPASTE CAVITY PROTECTION REGULAR PASTE DENTIFRICE PAPER BOX 5.7 OZ",
+          "example_q_subtype": "type_ar",
+          "title_jaccard": 1.0,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.8301,
+          "q_to_pred_sim": 0.8628,
+          "q_to_gt_sim": 0.8208,
+          "hit_count": 3
+        },
+        {
+          "train_sku_id": "4356004",
+          "train_title": "MEIJER ANTICAVITY MOUTH RINSE GLOWING WHITE FRESH MINT ORAL ANTISEPTICS PLASTIC BOTTLE 32 FL OZ",
+          "train_cluster_id": "c4355966",
+          "example_q_sku_id": "4385015",
+          "example_q_title": "MEIJER DRY MOUTH RINSE MINT ORAL ANTISEPTICS PLASTIC BOTTLE 33.8 FL OZ",
+          "example_q_subtype": "type_ar",
+          "title_jaccard": 0.615,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.4194,
+          "q_to_pred_sim": 0.7609,
+          "q_to_gt_sim": 0.4765,
+          "hit_count": 3
+        },
+        {
+          "train_sku_id": "1068760",
+          "train_title": "CREST CAVITY PROTECTION REGULAR PASTE FLUORIDE ANTICAVITY TOOTHPASTE DENTIFRICE PAPER BOX 8.2 OZ",
+          "train_cluster_id": "c1068640",
+          "example_q_sku_id": "1078791",
+          "example_q_title": "CREST FLUORIDE ANTICAVITY TOOTHPASTE CAVITY PROTECTION REGULAR PASTE DENTIFRICE PAPER BOX 5.7 OZ",
+          "example_q_subtype": "type_ar",
+          "title_jaccard": 1.0,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.9456,
+          "q_to_pred_sim": 0.8523,
+          "q_to_gt_sim": 0.8265,
+          "hit_count": 3
+        },
+        {
+          "train_sku_id": "4409290",
+          "train_title": "DOVE MEN + CARE ANTI-DANDRUFF 2-IN-1 SHAMPOO + CONDITIONER PINE & CITRUS DUAL PURPOSE CARE PLASTIC BOTTLE 20.4 FL OZ",
+          "train_cluster_id": "c1096026",
+          "example_q_sku_id": "1097293",
+          "example_q_title": "DOVE MEN + CARE THICK + STRONG 2 IN 1 SHAMPOO + CONDITIONER DUAL PURPOSE CARE PLASTIC BOTTLE 20.4 FL OZ",
+          "example_q_subtype": "type_ar",
+          "title_jaccard": 0.625,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.5541,
+          "q_to_pred_sim": 0.7263,
+          "q_to_gt_sim": 0.6899,
+          "hit_count": 3
+        },
+        {
+          "train_sku_id": "1068487",
+          "train_title": "COLGATE 12 HR PROTECTION ANTIBACTRIAL MOUTHWASH PEPPERMINT ORAL ANTISEPTICS PLASTIC BOTTLE 33.8 FL OZ",
+          "train_cluster_id": "c1068343",
+          "example_q_sku_id": "1068482",
+          "example_q_title": "COLGATE 12 HR PRO-SHIELD MOUTHWASH PEPPERMINT BLAST ORAL ANTISEPTICS PLASTIC BOTTLE 16.9 FL OZ",
+          "example_q_subtype": "flavor",
+          "title_jaccard": 0.615,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.5204,
+          "q_to_pred_sim": 0.7,
+          "q_to_gt_sim": 0.5666,
+          "hit_count": 2
+        },
+        {
+          "train_sku_id": "4453143",
+          "train_title": "Fanta Caffeine Free Strawberry Soda Bottle (2 L)",
+          "train_cluster_id": "c4453143",
+          "example_q_sku_id": "4634547",
+          "example_q_title": "Fanta Strawberry Soda (67.6 fl oz)",
+          "example_q_subtype": "type_ar",
+          "title_jaccard": 0.5,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.821,
+          "q_to_pred_sim": 0.8448,
+          "q_to_gt_sim": 0.7462,
+          "hit_count": 2
+        },
+        {
+          "train_sku_id": "4390580",
+          "train_title": "FINESSE RESTORE + STRENGTHEN MOISTURIZING CONDITIONER PLASTIC BOTTLE 24 FL OZ",
+          "train_cluster_id": "c1095959",
+          "example_q_sku_id": "4390581",
+          "example_q_title": "FINESSE RESTORE + STRENGTHEN MOISTURIZING SHAMPOO PLASTIC BOTTLE 24 FL OZ",
+          "example_q_subtype": "type_ar",
+          "title_jaccard": 0.75,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.8148,
+          "q_to_pred_sim": 0.8642,
+          "q_to_gt_sim": 0.8488,
+          "hit_count": 2
+        },
+        {
+          "train_sku_id": "4364990",
+          "train_title": "安慕希气泡风味发酵乳塑料瓶215g",
+          "train_cluster_id": "c4364990",
+          "example_q_sku_id": "1020161",
+          "example_q_title": "安慕希希腊风味酸奶原味塑料瓶230g",
+          "example_q_subtype": "easy",
+          "title_jaccard": 0.471,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.313,
+          "q_to_pred_sim": 0.603,
+          "q_to_gt_sim": 0.2128,
+          "hit_count": 2
+        },
+        {
+          "train_sku_id": "4477971",
+          "train_title": "EQUATE ASSURANCE CLEANSING CREAM FACIAL CLEANSERS TRADITIONAL HOSE ASSEMBLY 8.5 FL OZ",
+          "train_cluster_id": "c4477971",
+          "example_q_sku_id": "4453934",
+          "example_q_title": "EQUATE ASSURANCE BARRIER CREAM FRAGRANCE FREE BODY/HAND CREAM HOSE ASSEMBLY 8.5 FL OZ",
+          "example_q_subtype": "easy",
+          "title_jaccard": 0.357,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.4722,
+          "q_to_pred_sim": 0.7924,
+          "q_to_gt_sim": 0.6163,
+          "hit_count": 2
+        },
+        {
+          "train_sku_id": "4676447",
+          "train_title": "Simply Lemonade All Natural Non-GMO Lemonade Juice Bottle (52 fl oz)",
+          "train_cluster_id": "c4676447",
+          "example_q_sku_id": "4480977",
+          "example_q_title": "Simply All Natural Lemonade with Strawberry Juice Drink Bottle (52 fl oz)",
+          "example_q_subtype": "flavor",
+          "title_jaccard": 0.545,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.5617,
+          "q_to_pred_sim": 0.8808,
+          "q_to_gt_sim": 0.5865,
+          "hit_count": 2
+        },
+        {
+          "train_sku_id": "4475896",
+          "train_title": "BREATHE RIGHT DRUG FREE NASAL STRIPS DENTAL FLOSS PAPER BOX 8 CT(EXTRA STRENGTH CLEAR)",
+          "train_cluster_id": "c4475896",
+          "example_q_sku_id": "4445985",
+          "example_q_title": "BREATHE RIGHT NASAL STRIPS SOOTHING REMEDIES PAPER BOX 8 CT(EXTRA STRENGTH CLEAR) -8 CT",
+          "example_q_subtype": "type_scale",
+          "title_jaccard": 0.6,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.4803,
+          "q_to_pred_sim": 0.7293,
+          "q_to_gt_sim": 0.523,
+          "hit_count": 2
+        },
+        {
+          "train_sku_id": "1095944",
+          "train_title": "AVEENO DAILY MOISTURE SHAMPOO PLASTIC BOTTLE 12 FL OZ",
+          "train_cluster_id": "c1095944",
+          "example_q_sku_id": "1097178",
+          "example_q_title": "AVEENO DAILY MOISTURE OAT MILK BLEND CONDITIONER PLASTIC BOTTLE 12 FL OZ",
+          "example_q_subtype": "flavor",
+          "title_jaccard": 0.5,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.5696,
+          "q_to_pred_sim": 0.6841,
+          "q_to_gt_sim": 0.5847,
+          "hit_count": 2
+        },
+        {
+          "train_sku_id": "4681412",
+          "train_title": "PERSONNELLE FOAM BATH GOAT'S MILK BODY WASH PLASTIC BOTTLE 1 L -1 L",
+          "train_cluster_id": "c4681412",
+          "example_q_sku_id": "4681413",
+          "example_q_title": "PERSONNELLE FOAM BATH ALMOND &  MERINGUE BODY WASH PLASTIC BOTTLE 1 L -1 L",
+          "example_q_subtype": "easy",
+          "title_jaccard": 0.636,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.7543,
+          "q_to_pred_sim": 0.6828,
+          "q_to_gt_sim": 0.6082,
+          "hit_count": 2
+        },
+        {
+          "train_sku_id": "4380570",
+          "train_title": "YANKEE CANDLE SCENTED CANDLE MIDSUMMER'S NIGHT AIR CARE GLASS CAN 14.25 OZ",
+          "train_cluster_id": "c4380570",
+          "example_q_sku_id": "4682224",
+          "example_q_title": "YANKEE CANDLE SCENTED CANDLE MIDUMMER'S NIGHT AIR CARE GLASS CAN 1 CT -1 CT",
+          "example_q_subtype": "easy",
+          "title_jaccard": 0.8,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.6387,
+          "q_to_pred_sim": 0.6625,
+          "q_to_gt_sim": 0.5285,
+          "hit_count": 2
+        },
+        {
+          "train_sku_id": "1087194",
+          "train_title": "HUGGIES NATURAL CARE CUCUMBER & GREEN TEA BABY/KID WIPES PAPER BOX 560 CT(10*56 CT)",
+          "train_cluster_id": "c1087194",
+          "example_q_sku_id": "4353413",
+          "example_q_title": "HUGGIES NATURAL CARE WITH CUCUMBER & GREEN TEA REFRESHING BABY/KID WIPES PAPER BOX 1088 CT(17*64 CT)",
+          "example_q_subtype": "type_scale",
+          "title_jaccard": 0.846,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.5403,
+          "q_to_pred_sim": 0.5383,
+          "q_to_gt_sim": 0.4775,
+          "hit_count": 2
+        },
+        {
+          "train_sku_id": "4390643",
+          "train_title": "Birell Semi-dark Lemon Non-alcoholic Beer Sleek Can 500 ml",
+          "train_cluster_id": "c4390643",
+          "example_q_sku_id": "4390689",
+          "example_q_title": "Birell Red Orange Non-alcoholic Beer Sleek Can 500 ml",
+          "example_q_subtype": "easy",
+          "title_jaccard": 0.545,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.757,
+          "q_to_pred_sim": 0.6555,
+          "q_to_gt_sim": 0.6212,
+          "hit_count": 2
+        },
+        {
+          "train_sku_id": "4379641",
+          "train_title": "30 SECONDS CONCENTRATE OUTDOOR CLEANER ALL PURPOSE CLEANERS PLASTIC BUCKET 320 OZ(2.5 GALLON)",
+          "train_cluster_id": "c1152866",
+          "example_q_sku_id": "4653003",
+          "example_q_title": "30 SECONDS OUTDOOR CLEANER CONCENTRATE NON-QUICK CLEAN CLEANERS PLASTIC BUCKET 5 GAL",
+          "example_q_subtype": "easy",
+          "title_jaccard": 0.5,
+          "same_brand_tok": true,
+          "cat_to_cat_sim": 0.7347,
+          "q_to_pred_sim": 0.9017,
+          "q_to_gt_sim": 0.7623,
+          "hit_count": 2
+        },
+        {
+          "train_sku_id": "4391994",
+          "train_title": "REVLON UNIQ ONE ALL IN ONE HAIR TREATMEN COCONUT TREATMENT/LEAVE-IN CN PLASTIC BOTTLE 5.1 FL OZ",
+          "train_cluster_id": "c4391994",
+          "example_q_sku_id": "4416446",
+          "example_q_title": "UNIQUE COCONUT HAIR TREATMENT 10 REAL BENEFITS TREATMENTS PAPER BOX 5.1 FL OZ MULTICULTURAL-150 ML",
+          "example_q_subtype": "easy",
+          "title_jaccard": 0.15,
+          "same_brand_tok": false,
+          "cat_to_cat_sim": 0.8131,
+          "q_to_pred_sim": 0.8442,
+          "q_to_gt_sim": 0.6844,
+          "hit_count": 2
+        }
+      ]
+    }
+  },
+  "total_eval_sec": 388.1
+}
